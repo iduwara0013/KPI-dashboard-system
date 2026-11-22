@@ -161,7 +161,7 @@ class DeliveryController extends Controller
         return $tasks->isNotEmpty() && abs($tasks->sum('weight') - 1) < 0.00005;
     }
 
-    private function lockAssignment(int $id): array
+    public function lockAssignment(int $id): array
     {
         $reference = DB::table('work_assignments')->find($id);
         abort_unless($reference, 404);
@@ -388,6 +388,7 @@ class DeliveryController extends Controller
             abort_if($branch && ((float) $branch->reported_progress > 0 || DB::table('task_submissions')->where('task_id', $branch->id)->exists()), 409, 'Work that has started cannot be divided again.');
             $existing = DB::table('delivery_tasks')->where('assignment_id', $assignment)->where('generation', $parent->delivery_generation)
                 ->where('is_active', true)->where('parent_task_id', $parentTask)->get()->keyBy('id');
+            abort_if($existing->contains(fn ($task) => $task->work_points !== null), 409, 'This activity uses ongoing work points. Use Manage work items to preserve its allocation history.');
             abort_if(DB::table('kpi_handoff_activities')->whereIn('task_id', $existing->keys())->exists(), 409, 'This activity belongs to a full KPI assignment. Continue in the receiving manager’s linked KPA.');
             abort_if(DB::table('work_replacements')->whereIn('task_id', $existing->keys()->when($parentTask !== null, fn ($ids) => $ids->push($parentTask)))->exists(), 409, 'Approved replacement work keeps its original task allocation and history.');
             abort_if(DB::table('delivery_tasks')->whereIn('parent_task_id', $existing->keys())->where('is_active', true)->exists(), 409, 'A team member has already divided this work. Update that branch directly.');

@@ -63,6 +63,71 @@ class PerformancePlanningTest extends TestCase
         return $this->postJson('/api/planning/plans', $payload)->assertCreated()->json('id');
     }
 
+    public function test_optional_sub_activities_round_trip_publish_and_keep_revision_history_without_creating_delivery_tasks(): void
+    {
+        [$hof, $departments] = $this->hof();
+        $this->actingAs($this->editor());
+        $payload = $this->payload($hof, $departments);
+        $payload['kpas'][0]['kpis'][0]['activities'][0]['sub_activities'] = [
+            ['code' => 'SUB-CHECK', 'title' => 'Check switch status', 'weight' => .4, 'notes' => 'Record device status and alerts.', 'due_date' => '2026-11-30'],
+            ['code' => 'SUB-REPORT', 'title' => 'Prepare monitoring report', 'weight' => .6],
+        ];
+        $id = $this->createPlan($payload);
+        $url = '/api/planning/plans/'.$id;
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'issues')
+            ->assertJsonCount(2, 'plan.kpas.0.kpis.0.activities.0.sub_activities')
+            ->assertJsonCount(0, 'plan.kpas.0.kpis.0.activities.1.sub_activities');
+        $this->postJson($url.'/publish', ['revision' => 1])->assertOk();
+        $this->actingAs($hof)->getJson($url)->assertOk()
+            ->assertJsonPath('plan.kpas.0.kpis.0.activities.0.sub_activities.0.notes', 'Record device status and alerts.');
+        $this->assertDatabaseCount('delivery_tasks', 0);
+        $this->assertDatabaseCount('work_assignments', 0);
+        $this->actingAs($this->editor());
+        $payload['revision'] = 2;
+        $payload['kpas'][0]['kpis'][0]['activities'][0]['sub_activities'] = [];
+        $this->putJson($url, $payload)->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'issues')
+            ->assertJsonCount(0, 'plan.kpas.0.kpis.0.activities.0.sub_activities');
+        $snapshot = json_decode(DB::table('performance_plan_versions')->where('plan_id', $id)->where('version', 2)->value('snapshot'), true);
+        $this->assertCount(2, $snapshot['kpas'][0]['kpis'][0]['activities'][0]['sub_activities']);
+        $this->assertDatabaseHas('performance_plan_items', ['plan_id' => $id, 'code' => 'SUB-CHECK', 'kind' => 'sub_activity', 'is_active' => false]);
+        $this->postJson($url.'/publish', ['revision' => 3])->assertOk();
+    }
+
+    public function test_sub_activity_allocations_can_be_incomplete_in_drafts_but_must_balance_when_present_at_publication(): void
+    {
+        [$hof, $departments] = $this->hof();
+        $this->actingAs($this->editor());
+        $payload = $this->payload($hof, $departments);
+        $payload['kpas'][0]['kpis'][0]['activities'][0]['due_date'] = '2026-11-30';
+        $payload['kpas'][0]['kpis'][0]['activities'][0]['sub_activities'] = [
+            ['code' => 'SUB-CHECK', 'title' => 'Check switch status', 'weight' => .4, 'due_date' => '2026-12-01'],
+        ];
+        $id = $this->createPlan($payload);
+        $url = '/api/planning/plans/'.$id;
+        $this->getJson($url)->assertOk()->assertJsonCount(2, 'issues');
+        $this->postJson($url.'/publish', ['revision' => 1])->assertUnprocessable();
+        $payload['kpas'][0]['kpis'][0]['activities'][0]['sub_activities'][0]['weight'] = 1;
+        $payload['kpas'][0]['kpis'][0]['activities'][0]['sub_activities'][0]['due_date'] = '2026-11-30';
+        $this->putJson($url, [...$payload, 'revision' => 1])->assertOk();
+        $this->postJson($url.'/publish', ['revision' => 2])->assertOk();
+    }
+
+    public function test_sub_activity_ids_are_unique_and_drafts_with_sub_activities_can_be_deleted(): void
+    {
+        [$hof, $departments] = $this->hof();
+        $this->actingAs($this->editor());
+        $payload = $this->payload($hof, $departments);
+        $payload['kpas'][0]['kpis'][0]['activities'][0]['sub_activities'] = [
+            ['code' => 'ACT-0A', 'title' => 'Duplicate ID', 'weight' => 1],
+        ];
+        $this->postJson('/api/planning/plans', $payload)->assertUnprocessable();
+        $payload['kpas'][0]['kpis'][0]['activities'][0]['sub_activities'][0]['code'] = 'SUB-UNIQUE';
+        $id = $this->createPlan($payload);
+        $this->deleteJson('/api/planning/plans/'.$id, ['revision' => 1])->assertOk();
+        $this->assertDatabaseCount('performance_plan_items', 0);
+    }
+
     public function test_plan_editor_login_opens_planning_but_not_administration(): void
     {
         $this->getJson('/api/planning/workspace')->assertUnauthorized();

@@ -4,8 +4,16 @@ import { request } from '../../services/api.js';
 import { Empty, ErrorBox, Field } from '../../components/ui.jsx';
 import { same } from './deliveryFormat.js';
 import './task-dialogs.css';
+import OngoingWorkForm from './OngoingWorkForm.jsx';
 
-export default function BreakdownForm({ parent, data, session, onClose, onSaved, apiBase = '/delivery', planning = false }) {
+export default function BreakdownForm(props) {
+  const pointsOnly = props.parent.tasks.some(task => task.work_points != null);
+  const [mode, setMode] = useState(pointsOnly || !props.parent.tasks.length ? 'points' : 'fixed');
+  if (props.apiBase === '/extra-work') return <FixedBreakdownForm {...props} />;
+  return <><div className="work-allocation-modes"><button type="button" className={`btn ${mode === 'points' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setMode('points')}>Ongoing work (points)</button><button type="button" disabled={pointsOnly} className={`btn ${mode === 'fixed' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setMode('fixed')}>Fixed weights</button></div>{mode === 'points' ? <OngoingWorkForm {...props} /> : <FixedBreakdownForm {...props} />}</>;
+}
+
+function FixedBreakdownForm({ parent, data, session, onClose, onSaved, apiBase = '/delivery', planning = false }) {
   const [tasks, setTasks] = useState(() => parent.tasks.map(task => ({ id: task.id, title: task.title, assignee_id: task.assignee_id, weight: Number((task.weight * 100).toFixed(2)), due_date: task.due_date || '', instructions: task.instructions || '', key: task.id })));
   const [error, setError] = useState(null), [busy, setBusy] = useState(false);
   const locked = parent.breakdown_locked;

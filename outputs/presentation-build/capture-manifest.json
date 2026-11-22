@@ -1,0 +1,59 @@
+{
+  "screens": {
+    "login": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\login.png",
+    "admin-overview": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\admin-overview.png",
+    "admin-people": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\admin-people.png",
+    "reporting-map": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\reporting-map.png",
+    "plan-structure": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\plan-structure.png",
+    "activity-details": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\activity-details.png",
+    "editor-workspace": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\editor-workspace.png",
+    "hof-assignments": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\hof-assignments.png",
+    "manager-assigned": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\manager-assigned.png",
+    "work-item-form": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\work-item-form.png",
+    "employee-tasks": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\employee-tasks.png",
+    "employee-progress": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\employee-progress.png",
+    "employee-evidence": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\employee-evidence.png",
+    "manager-review": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\manager-review.png",
+    "points-work-list": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\points-work-list.png",
+    "review-snapshot": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\review-snapshot.png",
+    "manager-overview": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\manager-overview.png",
+    "my-allocation": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\my-allocation.png",
+    "monthly-kpi-results": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\monthly-kpi-results.png",
+    "notifications": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\notifications.png",
+    "extra-work": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\extra-work.png",
+    "audit-log": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\audit-log.png",
+    "hof-overview": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\hof-overview.png",
+    "manager-to-manager": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\manager-to-manager.png",
+    "md-overview": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\md-overview.png",
+    "tv-display": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\tv-display.png",
+    "department-structure": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\department-structure.png",
+    "work-items-only": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\work-items-only.png",
+    "work-summary-only": "D:\\KPI dashboard system\\outputs\\presentation-build\\assets\\work-summary-only.png"
+  },
+  "scenario": {
+    "type": "Demonstration in the actual application using saved plan and reporting names",
+    "sourceYear": 2026,
+    "sourceTitle": "2027 IT Infrastructure, Network and Service Delivery Plan"
+  },
+  "facts": {
+    "planId": 1,
+    "networkKpaWeight": 0.25,
+    "networkKpiWeight": 0.7,
+    "activityWeight": 0.4,
+    "mainActivity": "Troubleshoot and resolve LAN and Wi-Fi connectivity issues",
+    "taskTitles": [
+      "Restore Wi-Fi in Finance",
+      "Install a network connection for a new office",
+      "Restore the warehouse network connection"
+    ],
+    "points": [
+      1,
+      3,
+      1
+    ],
+    "approvedWork": 20,
+    "hofContribution": 1.4,
+    "periodSnapshot": 25,
+    "due": "2026-11-25"
+  }
+}

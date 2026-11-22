@@ -113,12 +113,13 @@ test('office workflow: weighted delegation, changes, approval, exact notificatio
   await mutate(editor.context, `/api/planning/plans/${plan.id}/publish`, { revision: 1 });
   await mutate(hof.context, '/api/hof/assignments', { plan_id: plan.id, activity_code: 'INSTALL', source_revision: 2, version: 0, assignee_id: user('EMP004').id });
   let work = await workspace(manager.context);
-  const parent = work.managed[0];
+  const parent = work.managed.find(row => row.plan_id === plan.id);
   await mutate(manager.context, `/api/delivery/assignments/${parent.id}/tasks`, { version: parent.version, tasks: [{ title: 'Browser installation task', assignee_id: user('EMP007').id, weight: 1 }] }, 'put');
   await employee.page.goto('/delivery/tasks');
   const card = employee.page.locator('.task-card').filter({ hasText: 'Browser installation task' });
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Divide work', exact: true }).click();
+  await employee.page.getByRole('button', { name: 'Fixed weights', exact: true }).click();
   await employee.page.getByRole('button', { name: 'Add task', exact: true }).click();
   await employee.page.getByLabel('Task 1 title').fill('Browser own branch');
   await employee.page.getByLabel('Task 1 weight (%)').fill('70');
@@ -585,6 +586,7 @@ test('late task displays separate weighted timeliness, correction choices and de
   const hofState = await workspace(hof.context, 'hof');
   expect(hofState.activities.find(row => row.plan_id === plan.id).timeliness.score).toBe(85);
   await hof.page.goto('/hof/activities');
+  await hof.page.getByLabel('Performance year').selectOption(String(year));
   const activity = hof.page.locator('.hof-activity').filter({ hasText: 'Weighted timed delivery' });
   await expect(activity.locator('.timeliness')).toContainText('85%');
   for (const width of [1440, 900, 390]) {
@@ -763,6 +765,7 @@ test('CIO workbook example delegates a linked KPA and department editor edits an
   const activity = card.locator('.plan-work-activity').filter({ has: editor.page.getByRole('heading', { name: /^initiate digital transformation projects$/i }) });
   await activity.getByRole('button', { name: 'Add tasks', exact: true }).click();
   const dialog = editor.page.getByRole('dialog', { name: 'Task breakdown', exact: true });
+  await dialog.getByRole('button', { name: 'Fixed weights', exact: true }).click();
   await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
   await dialog.getByLabel('Task 1 title').fill('CIO implementation delivery');
   await dialog.getByLabel('Task 1 owner').selectOption(String(worker.id));
@@ -989,6 +992,7 @@ test('full KPI moves through reporting managers as linked KPAs and approved work
   await expect(third.page.locator('.assigned-kpi > summary')).toContainText('MY LINKED KPA');
   await third.page.getByRole('button', { name: 'Create task breakdown', exact: true }).click();
   const breakdown = third.page.getByRole('dialog', { name: 'Activity task breakdown', exact: true });
+  await breakdown.getByRole('button', { name: 'Fixed weights', exact: true }).click();
   await breakdown.getByRole('button', { name: 'Add task', exact: true }).click();
   await breakdown.getByLabel('Task 1 title').fill('Chain technical delivery');
   await breakdown.getByLabel('Task 1 owner').selectOption(String(workerRecord.id));
@@ -1077,4 +1081,123 @@ test('full KPI moves through reporting managers as linked KPAs and approved work
   expect(await manager.page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await manager.page.screenshot({ path: 'test-results/team-work-by-person-mobile.png', fullPage: true });
   await Promise.all([admin, editor, hof, manager, next, third, employee].map(actor => actor.context.close()));
+});
+
+test('ongoing activity work uses points and retains approval and monthly review snapshots when new work arrives', async ({ browser }) => {
+  const admin = await actor(browser, 'admin@pulse.test');
+  const editor = await actor(browser, 'emp011@example.test');
+  const hof = await actor(browser, 'emp001@example.test');
+  const manager = await actor(browser, 'emp004@example.test');
+  const employee = await actor(browser, 'emp007@example.test');
+  const org = await workspace(admin.context, 'admin');
+  const editorRecord = org.users.find(row => row.employee_number === 'EMP011');
+  await mutate(admin.context, `/api/admin/users/${editorRecord.id}`, { ...editorRecord, memberships: org.departments.map(row => ({ department_id: row.id, responsibility: 'employee', responsibility_title: 'Plan editor', manager_ids: [] })) }, 'put');
+  const person = epf => org.users.find(row => row.employee_number === epf);
+  const plan = await mutate(editor.context, '/api/planning/plans', { code: 'ONGOING-BROWSER', title: 'Ongoing annual network plan', owner_id: person('EMP001').id, year: 2086,
+    kpas: [{ code: 'ONGOING-KPA', title: 'Network operations', department_id: org.departments.find(row => row.code === 'IT').id, weight: 1, kpis: [{ code: 'ONGOING-KPI', title: 'Keep network available', weight: 1, target_value: 99.5, target_unit: 'percent', frequency: 'Monthly', direction: 'higher',
+      activities: [{ code: 'ONGOING-ACT', title: 'Dynamic network requests', weight: 1, due_date: '2086-12-31' }] }] }] });
+  await mutate(editor.context, `/api/planning/plans/${plan.id}/publish`, { revision: 1 });
+  await mutate(hof.context, '/api/hof/assignments', { plan_id: plan.id, activity_code: 'ONGOING-ACT', source_revision: 2, version: 0, assignee_id: person('EMP004').id, due_date: '2086-12-31' });
+  await manager.page.goto('/delivery/activities');
+  await manager.page.getByLabel('Search delivery work').fill('Dynamic network requests');
+  const activity = manager.page.locator('.assigned-activity').filter({ hasText: 'Dynamic network requests' });
+  async function addWork(title, points) {
+    await activity.getByRole('button', { name: /Create task breakdown|Manage work items/ }).click();
+    const dialog = manager.page.getByRole('dialog');
+    await dialog.getByLabel('Work item title').fill(title);
+    await dialog.getByLabel('Work item owner').selectOption(String(person('EMP007').id));
+    await dialog.getByLabel('Work points').fill(String(points));
+    await dialog.getByLabel('Work item deadline').fill('2086-12-01');
+    await dialog.getByLabel('Reason for this work change').fill('New operational request received.');
+    await dialog.getByRole('button', { name: 'Save work item', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await addWork('Repair Finance Wi-Fi', 1);
+  let received = await workspace(employee.context, 'delivery');
+  const task = received.tasks.find(row => row.title === 'Repair Finance Wi-Fi');
+  await mutate(employee.context, `/api/delivery/tasks/${task.id}/submit`, { version: task.version, evidence: 'Fault resolved and connectivity verified.' });
+  const review = await workspace(manager.context, 'delivery');
+  const submission = review.submissions.find(row => row.task_id === task.id);
+  await mutate(manager.context, `/api/delivery/submissions/${submission.id}/review`, { version: review.reviews.find(row => row.id === task.id).version, decision: 'approved' });
+  await manager.page.reload();
+  await manager.page.getByLabel('Search delivery work').fill('Dynamic network requests');
+  await addWork('Install office network', 3);
+  await expect(activity.locator('.work-approved')).toContainText('25%');
+  await expect(activity.locator('.work-level-title')).toContainText('1 of 2 items approved');
+  await activity.getByRole('button', { name: 'Manage work items', exact: true }).click();
+  let dialog = manager.page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Close .* review snapshot/ }).click();
+  await dialog.getByLabel('Review closure note').fill('Monthly review confirmed.');
+  await dialog.getByRole('button', { name: 'Save review snapshot', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await addWork('Resolve warehouse connection', 1);
+  await expect(activity.locator('.work-approved')).toContainText('20%');
+  await activity.getByRole('button', { name: 'Manage work items', exact: true }).click();
+  dialog = manager.page.getByRole('dialog');
+  await dialog.getByText('Saved review snapshots (1)', { exact: true }).click();
+  await expect(dialog.locator('.ongoing-work-period')).toContainText('25% approved');
+  await manager.page.screenshot({ path: 'test-results/ongoing-work-desktop.png', fullPage: true });
+  await manager.page.setViewportSize({ width: 390, height: 844 });
+  expect(await manager.page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await manager.page.screenshot({ path: 'test-results/ongoing-work-mobile.png', fullPage: true });
+  received = await workspace(employee.context, 'delivery');
+  expect(received.tasks.find(row => row.id === task.id).status).toBe('approved');
+  for (const account of [admin, editor, hof, manager, employee]) await account.context.close();
+});
+
+test('plan editor optionally adds sub activities and preserves them through save and publication', async ({ browser }) => {
+  const editor = await actor(browser, 'emp011@example.test');
+  const admin = await actor(browser, 'admin@pulse.test');
+  const org = await workspace(admin.context, 'admin');
+  const editorRecord = org.users.find(person => person.employee_number === 'EMP011');
+  await mutate(admin.context, `/api/admin/users/${editorRecord.id}`, { ...editorRecord, memberships: org.departments.map(department => ({ department_id: department.id, responsibility: 'employee', responsibility_title: 'Plan editor', manager_ids: [] })) }, 'put');
+  const state = await workspace(editor.context, 'planning');
+  const owner = state.owners.find(person => person.employee_number === 'EMP001');
+  const department = state.departments.find(row => row.code === 'IT');
+  const plan = await mutate(editor.context, '/api/planning/plans', {
+    code: 'SUB-ACTIVITY-BROWSER', title: 'Network monitoring sub activity plan', owner_id: owner.id, year: 2087,
+    kpas: [{ code: 'SUB-AREA', title: 'LAN operations', department_id: department.id, weight: 1, kpis: [{
+      code: 'SUB-KPI', title: 'Maintain service availability', weight: 1, target_value: 99.5, target_unit: 'percent', frequency: 'Monthly', direction: 'higher',
+      activities: [{ code: 'SUB-PARENT', title: 'Monitor network equipment', weight: 1, due_date: '2087-12-10' }],
+    }] }],
+  });
+  await editor.page.goto('/planning/plans');
+  await editor.page.getByRole('button', { name: /Network monitoring sub activity plan/ }).click();
+  async function expandActivity() {
+    for (const selector of ['.kpa-editor', '.kpi-editor', '.activity-editor']) {
+      const level = editor.page.locator(selector).first();
+      if (!(await level.evaluate(element => element.open))) await level.locator(':scope > summary').click();
+    }
+  }
+  await expandActivity();
+  const section = editor.page.getByRole('region', { name: 'Optional sub activities' });
+  await expect(section).toContainText('You can publish without sub activities.');
+  await section.getByRole('button', { name: 'Add sub activity', exact: true }).click();
+  await section.getByLabel('Sub activity title').fill('Check switch and access point status');
+  await section.getByLabel('Sub activity instructions').fill('Record status, alerts and device references.');
+  await section.getByLabel('Weight within activity').fill('40');
+  await section.getByRole('button', { name: 'Add sub activity', exact: true }).click();
+  await section.getByLabel('Sub activity title').nth(1).fill('Prepare monitoring report');
+  await section.getByLabel('Weight within activity').nth(1).fill('60');
+  await editor.page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(editor.page.getByRole('button', { name: 'Publish plan', exact: true })).toBeEnabled();
+  await editor.page.reload();
+  await editor.page.getByRole('button', { name: /Network monitoring sub activity plan/ }).click();
+  await expandActivity();
+  await expect(section.locator('.plan-sub-activity')).toHaveCount(2);
+  await expect(section.locator('.plan-sub-activity[open]')).toHaveCount(0);
+  await section.locator('.plan-sub-activity > summary').first().click();
+  await expect(section.getByLabel('Sub activity instructions').first()).toHaveValue('Record status, alerts and device references.');
+  await editor.page.screenshot({ path: 'test-results/planning-sub-activities.png', fullPage: true });
+  await editor.page.setViewportSize({ width: 390, height: 844 });
+  expect(await editor.page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await editor.page.screenshot({ path: 'test-results/planning-sub-activities-mobile.png', fullPage: true });
+  await editor.page.getByRole('button', { name: 'Publish plan', exact: true }).click();
+  await editor.page.getByRole('button', { name: 'Publish now', exact: true }).click();
+  await expect(editor.page.getByRole('dialog')).toHaveCount(0);
+  const saved = await (await editor.context.request.get(`/api/planning/plans/${plan.id}`)).json();
+  expect(saved.plan.kpas[0].kpis[0].activities[0].sub_activities).toHaveLength(2);
+  expect(saved.plan.status).toBe('published');
+  await editor.context.close();
+  await admin.context.close();
 });

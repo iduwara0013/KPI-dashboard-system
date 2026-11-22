@@ -248,6 +248,7 @@ class PerformancePlanController extends Controller
             $taskIds = DB::table('delivery_tasks')->whereIn('assignment_id', $assignmentIds)->select('id');
             DB::table('kpi_handoff_activities')->whereIn('handoff_id', $details['handoff_ids'])->delete();
             DB::table('kpi_handoffs')->whereIn('id', $details['handoff_ids'])->delete();
+            DB::table('delivery_work_periods')->whereIn('assignment_id', $assignmentIds)->delete();
             DB::table('task_submissions')->whereIn('task_id', $taskIds)->delete();
             DB::table('delivery_tasks')->whereIn('assignment_id', $assignmentIds)->delete();
             DB::table('work_assignments')->where('plan_id', $plan)->delete();
@@ -256,7 +257,7 @@ class PerformancePlanController extends Controller
             DB::table('monthly_kpi_reviewers')->where('plan_id', $plan)->delete();
             $this->removeWorkReferences($plan, $details);
 
-            foreach (['activity', 'kpi', 'kpa'] as $kind) {
+            foreach (['sub_activity', 'activity', 'kpi', 'kpa'] as $kind) {
                 DB::table('performance_plan_items')->where('plan_id', $plan)->where('kind', $kind)->delete();
             }
             DB::table('performance_plan_versions')->where('plan_id', $plan)->delete();
@@ -369,6 +370,12 @@ class PerformancePlanController extends Controller
             'kpas.*.kpis.*.activities.*.weight' => ['nullable', 'numeric', 'between:0,1'],
             'kpas.*.kpis.*.activities.*.due_date' => ['nullable', 'date_format:Y-m-d'],
             'kpas.*.kpis.*.activities.*.notes' => ['nullable', 'string', 'max:1000'],
+            'kpas.*.kpis.*.activities.*.sub_activities' => ['sometimes', 'array', 'max:50'],
+            'kpas.*.kpis.*.activities.*.sub_activities.*.code' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'kpas.*.kpis.*.activities.*.sub_activities.*.title' => ['required', 'string', 'max:1000'],
+            'kpas.*.kpis.*.activities.*.sub_activities.*.weight' => ['nullable', 'numeric', 'between:0.0001,1'],
+            'kpas.*.kpis.*.activities.*.sub_activities.*.due_date' => ['nullable', 'date_format:Y-m-d'],
+            'kpas.*.kpis.*.activities.*.sub_activities.*.notes' => ['nullable', 'string', 'max:1000'],
         ])->validate();
         $data['owner_id'] = (int) $data['owner_id'];
         $data['year'] = (int) $data['year'];
@@ -377,7 +384,7 @@ class PerformancePlanController extends Controller
         $normalize = function (array &$item) use (&$codes): void {
             $item['code'] = strtoupper($item['code']);
             if (isset($codes[$item['code']])) {
-                throw ValidationException::withMessages(['kpas' => 'Each KPA, KPI and activity must have a different item ID.']);
+                throw ValidationException::withMessages(['kpas' => 'Each KPA, KPI, activity and sub activity must have a different item ID.']);
             }
             $codes[$item['code']] = true;
             if (count($codes) > 1000) {
@@ -395,6 +402,11 @@ class PerformancePlanController extends Controller
                 $normalize($kpi);
                 foreach ($kpi['activities'] as &$activity) {
                     $normalize($activity);
+                    $activity['sub_activities'] ??= [];
+                    foreach ($activity['sub_activities'] as &$subActivity) {
+                        $normalize($subActivity);
+                    }
+                    unset($subActivity);
                 }
                 unset($activity);
             }
@@ -454,6 +466,16 @@ class PerformancePlanController extends Controller
                     $issues[] = $kpi['code'].': choose monitoring frequency and target direction.';
                 }
                 $checkWeights($kpi['activities'], $kpi['code'].' activity allocation');
+                foreach ($kpi['activities'] as $activity) {
+                    if (! empty($activity['sub_activities'])) {
+                        $checkWeights($activity['sub_activities'], $activity['code'].' sub activity allocation');
+                        foreach ($activity['sub_activities'] as $subActivity) {
+                            if (! empty($activity['due_date']) && ! empty($subActivity['due_date']) && $subActivity['due_date'] > $activity['due_date']) {
+                                $issues[] = $subActivity['code'].': sub activity due date must be on or before its activity due date.';
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -476,7 +498,7 @@ class PerformancePlanController extends Controller
             ];
             $old = $existing->get($item['code']);
             if ($old && $old->kind !== $kind) {
-                throw ValidationException::withMessages(['kpas' => 'An existing item ID cannot change between KPA, KPI and activity.']);
+                throw ValidationException::withMessages(['kpas' => 'An existing item ID cannot change between KPA, KPI, activity and sub activity.']);
             }
             $fields = [];
             if ($old) {
@@ -514,7 +536,10 @@ class PerformancePlanController extends Controller
             foreach ($kpa['kpis'] as $j => $kpi) {
                 $kpiId = $write($kpi, 'kpi', $kpa['department_id'], $kpaId, $j);
                 foreach ($kpi['activities'] as $k => $activity) {
-                    $write($activity, 'activity', $kpa['department_id'], $kpiId, $k);
+                    $activityId = $write($activity, 'activity', $kpa['department_id'], $kpiId, $k);
+                    foreach ($activity['sub_activities'] ?? [] as $l => $subActivity) {
+                        $write($subActivity, 'sub_activity', $kpa['department_id'], $activityId, $l);
+                    }
                 }
             }
         }
@@ -549,7 +574,10 @@ class PerformancePlanController extends Controller
         foreach ($items->where('kind', 'kpa') as $kpa) {
             $kpis = [];
             foreach ($items->where('kind', 'kpi')->where('parent_id', $kpa->id) as $kpi) {
-                $kpis[] = [...$convert($kpi), 'activities' => $items->where('kind', 'activity')->where('parent_id', $kpi->id)->map($convert)->values()->all()];
+                $kpis[] = [...$convert($kpi), 'activities' => $items->where('kind', 'activity')->where('parent_id', $kpi->id)->map(fn (stdClass $activity): array => [
+                    ...$convert($activity),
+                    'sub_activities' => $items->where('kind', 'sub_activity')->where('parent_id', $activity->id)->map($convert)->values()->all(),
+                ])->values()->all()];
             }
             $kpas[] = [...$convert($kpa), 'kpis' => $kpis];
         }

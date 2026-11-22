@@ -10,6 +10,7 @@ use App\Http\Controllers\KpiHandoffController;
 use App\Http\Controllers\MdDashboardController;
 use App\Http\Controllers\MonthlyKpiResultController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OngoingWorkController;
 use App\Http\Controllers\OrganizationChartController;
 use App\Http\Controllers\PerformancePlanController;
 use App\Http\Controllers\PersonalAllocationController;
@@ -73,6 +74,10 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
     });
     Route::middleware(['auth', RequireDeliveryAccess::class])->prefix('delivery')->group(function () {
         Route::get('/workspace', [DeliveryController::class, 'workspace']);
+        Route::get('/assignments/{assignment}/work-items', [OngoingWorkController::class, 'show'])->whereNumber('assignment');
+        Route::post('/assignments/{assignment}/work-items', [OngoingWorkController::class, 'save'])->whereNumber('assignment')->middleware('throttle:30,1');
+        Route::get('/tasks/{task}/work-items', [OngoingWorkController::class, 'showTask'])->whereNumber('task');
+        Route::post('/tasks/{task}/work-items', [OngoingWorkController::class, 'saveTask'])->whereNumber('task')->middleware('throttle:30,1');
         Route::post('/kpi-handoffs', [KpiHandoffController::class, 'assign'])->middleware('throttle:30,1');
         Route::post('/kpi-handoffs/{handoff}', [KpiHandoffController::class, 'change'])->whereNumber('handoff')->middleware('throttle:30,1');
         Route::post('/personal-plan/start', [DeliveryController::class, 'startPersonalWork'])->middleware('throttle:30,1');
@@ -91,6 +96,10 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
     });
     Route::middleware(['auth', RequirePlanningAccess::class])->prefix('planning')->group(function () {
         Route::get('/work', [PlanWorkController::class, 'workspace']);
+        Route::get('/work/assignments/{assignment}/work-items', [OngoingWorkController::class, 'show'])->whereNumber('assignment');
+        Route::post('/work/assignments/{assignment}/work-items', [OngoingWorkController::class, 'save'])->whereNumber('assignment')->middleware('throttle:30,1');
+        Route::get('/work/tasks/{task}/work-items', [OngoingWorkController::class, 'showTask'])->whereNumber('task');
+        Route::post('/work/tasks/{task}/work-items', [OngoingWorkController::class, 'saveTask'])->whereNumber('task')->middleware('throttle:30,1');
         Route::post('/work/assignments', [HofWorkController::class, 'assign'])->middleware('throttle:30,1');
         Route::post('/work/kpi-assignments', [KpiAssignmentController::class, 'assign'])->middleware('throttle:30,1');
         Route::post('/work/kpi-handoffs/{handoff}', [KpiHandoffController::class, 'change'])->whereNumber('handoff')->middleware('throttle:30,1');
