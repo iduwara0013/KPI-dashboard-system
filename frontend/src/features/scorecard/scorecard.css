@@ -1,0 +1,330 @@
+.modal.scorecard-modal {
+  width: min(1180px, calc(100vw - 32px));
+  max-width: none;
+}
+
+.scorecard-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scorecard-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.scorecard-year-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.scorecard-year-picker input {
+  width: 112px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.scorecard-sheet-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.sc-header {
+  display: grid;
+  grid-template-columns: 1.15fr 1.6fr 0.7fr;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle, #f8fafc);
+  align-items: center;
+}
+
+.sc-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sc-brand strong {
+  display: block;
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.sc-brand span {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--brand, #c5120c);
+}
+
+.sc-identity {
+  display: grid;
+  gap: 3px;
+  padding: 0 12px;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.sc-identity div {
+  display: flex;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.sc-identity small {
+  min-width: 68px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.sc-period {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+}
+
+.sc-period small {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.sc-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.sc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.sc-table th {
+  background: var(--surface-subtle, #eef2f6);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  padding: 8px 7px;
+  text-align: center;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sc-table td {
+  border: 1px solid var(--border);
+  padding: 7px 8px;
+  vertical-align: top;
+}
+
+.sc-center {
+  text-align: center;
+  vertical-align: middle !important;
+}
+
+.sc-bsc {
+  text-align: center;
+  vertical-align: middle !important;
+  font-weight: 700;
+  min-width: 96px;
+}
+
+.sc-kpa strong,
+.sc-kpi strong,
+.sc-achieved strong {
+  display: block;
+}
+
+.sc-kpa small,
+.sc-kpi small,
+.sc-achieved small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.sc-target {
+  font-weight: 700;
+}
+
+.sc-activities {
+  min-width: 260px;
+}
+
+.sc-activities ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sc-activities li {
+  padding-bottom: 5px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.sc-activities li:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.sc-act-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.sc-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.sc-chip-weight {
+  background: rgba(59, 130, 246, 0.12);
+  color: #1d4ed8;
+}
+
+.sc-chip-ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.sc-chip-mid {
+  background: rgba(245, 158, 11, 0.15);
+  color: #b45309;
+}
+
+.sc-chip-muted {
+  background: var(--surface-subtle, #f1f5f9);
+  color: var(--muted);
+}
+
+.sc-child-list {
+  margin: 4px 0 0 14px;
+  padding: 0;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.sc-total-row td {
+  background: #13273d;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 9px 8px;
+}
+
+.sc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-subtle, #f8fafc);
+}
+
+.sc-signatures h3 {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.sc-sig-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.sc-sig-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sc-sig-role {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--brand, #c5120c);
+}
+
+.sc-sig-space {
+  height: 36px;
+}
+
+.sc-sig-line {
+  border-top: 1px dotted var(--muted);
+  margin-bottom: 4px;
+}
+
+.sc-sig-card strong {
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.sc-sig-card span {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.sc-sig-dept {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.sc-sig-date {
+  margin-top: 4px;
+}
+
+@media (max-width: 900px) {
+  .sc-header {
+    grid-template-columns: 1fr;
+  }
+  .sc-identity {
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 0;
+  }
+  .sc-period {
+    align-items: flex-start;
+    text-align: left;
+  }
+}

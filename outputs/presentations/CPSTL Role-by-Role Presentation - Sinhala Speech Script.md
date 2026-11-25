@@ -221,7 +221,8 @@
 
 ### Slide 32 — Personal Allocations · Understanding Your 100% Share
 > "මේ **Personal Allocations** screen එකෙන් පෙන්නන්නේ කෙනෙකුට අවුරුද්දක් තුළ ලැබිලා තියෙන සියලුම වගකීම් 100% ක් ලෙස බෙදිලා තියෙන විදිහ.  
-> මෙතන වැදගත් කාරණයක් තියෙනවා — `100% allocated` කියන්නේ වැඩ 100% ඉවරයි කියන එක නෙවෙයි; තමන්ට ලැබිලා තියෙන මුළු වගකීම් ප්‍රමාණයයි. අලුත් වැඩක් ආවම personal percentages rebalance වුණත්, කලින් approve වුණු වැඩ වලට හෝ ඉහළින් තියෙන department ප්‍රතිශතයට කිසිම හානියක් වෙන්නේ නැහැ."
+> මෙතන වැදගත් කාරණයක් තියෙනවා — `100% allocated` කියන්නේ වැඩ 100% ඉවරයි කියන එක නෙවෙයි; තමන්ට ලැබිලා තියෙන මුළු වගකීම් ප්‍රමාණයයි. අලුත් වැඩක් ආවම personal percentages rebalance වුණත්, කලින් approve වුණු වැඩ වලට හෝ ඉහළින් තියෙන department ප්‍රතිශතයට කිසිම හානියක් වෙන්නේ නැහැ.  
+> ඒ වගේම මෙතනින්ම අදාළ සේවකයාගේ **Scorecard PDF** එකත් එක click එකකින් generate කරගන්න පුළුවන් — CPSTL නිල Balance Scorecard table ආකෘතියටම, හැම activity එකකම % එක, දැනට ඉවර වෙලා තියෙන % එක, මුළු 100% එකතුව සහ reporting hierarchy එක අනුව dynamic ලෙස හැදෙන අත්සන් කොටු (Signature Blocks) එක්කම."
 
 ---
 

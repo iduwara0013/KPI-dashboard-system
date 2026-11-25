@@ -15,6 +15,7 @@ use App\Http\Controllers\OrganizationChartController;
 use App\Http\Controllers\PerformancePlanController;
 use App\Http\Controllers\PersonalAllocationController;
 use App\Http\Controllers\PlanWorkController;
+use App\Http\Controllers\ScorecardController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\TvDisplayController;
 use App\Http\Controllers\WorkChangeController;
@@ -61,6 +62,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/draft', [PersonalAllocationController::class, 'save'])->middleware('throttle:30,1');
         Route::post('/{allocation}/publish', [PersonalAllocationController::class, 'publish'])->whereNumber('allocation')->middleware('throttle:30,1');
     });
+    Route::middleware('auth')->get('/scorecard/{owner}/{year}', [ScorecardController::class, 'show'])->whereNumber(['owner', 'year']);
     Route::middleware('auth')->prefix('extra-work')->group(function () {
         Route::get('/workspace', [ExtraWorkController::class, 'workspace']);
         Route::post('/assignments', [ExtraWorkController::class, 'assign'])->middleware('throttle:30,1');
