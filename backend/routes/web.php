@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\AppraisalReportController;
 use App\Http\Controllers\DeliveryController;
+use App\Http\Controllers\EvidenceAttachmentController;
 use App\Http\Controllers\ExcelPlanImportController;
 use App\Http\Controllers\ExtraWorkController;
 use App\Http\Controllers\HofWorkController;
@@ -16,6 +18,7 @@ use App\Http\Controllers\PerformancePlanController;
 use App\Http\Controllers\PersonalAllocationController;
 use App\Http\Controllers\PlanWorkController;
 use App\Http\Controllers\ScorecardController;
+use App\Http\Controllers\ServiceIncidentController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\TvDisplayController;
 use App\Http\Controllers\WorkChangeController;
@@ -63,6 +66,21 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/{allocation}/publish', [PersonalAllocationController::class, 'publish'])->whereNumber('allocation')->middleware('throttle:30,1');
     });
     Route::middleware('auth')->get('/scorecard/{owner}/{year}', [ScorecardController::class, 'show'])->whereNumber(['owner', 'year']);
+    Route::middleware('auth')->get('/attachments/{attachment}', [EvidenceAttachmentController::class, 'download'])->whereNumber('attachment');
+    Route::middleware('auth')->prefix('incidents')->group(function () {
+        Route::get('/workspace', [ServiceIncidentController::class, 'workspace']);
+        Route::post('/report', [ServiceIncidentController::class, 'report'])->middleware('throttle:30,1');
+        Route::post('/{incident}/acknowledge', [ServiceIncidentController::class, 'acknowledge'])->whereNumber('incident')->middleware('throttle:30,1');
+        Route::post('/{incident}/resolve', [ServiceIncidentController::class, 'resolve'])->whereNumber('incident')->middleware('throttle:30,1');
+        Route::post('/{incident}/dispute', [ServiceIncidentController::class, 'dispute'])->whereNumber('incident')->middleware('throttle:30,1');
+        Route::post('/{incident}/deduction', [ServiceIncidentController::class, 'decideDeduction'])->whereNumber('incident')->middleware('throttle:30,1');
+        Route::post('/direct-deduction', [ServiceIncidentController::class, 'directDeduction'])->middleware('throttle:30,1');
+    });
+    Route::middleware('auth')->prefix('reports')->group(function () {
+        Route::get('/department/{department}/{year}', [AppraisalReportController::class, 'departmentSummary'])->whereNumber(['department', 'year']);
+        Route::post('/appraisals/freeze', [AppraisalReportController::class, 'freeze'])->middleware('throttle:30,1');
+        Route::get('/appraisals/{snapshot}', [AppraisalReportController::class, 'showSnapshot'])->whereNumber('snapshot');
+    });
     Route::middleware('auth')->prefix('extra-work')->group(function () {
         Route::get('/workspace', [ExtraWorkController::class, 'workspace']);
         Route::post('/assignments', [ExtraWorkController::class, 'assign'])->middleware('throttle:30,1');
@@ -83,6 +101,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/kpi-handoffs', [KpiHandoffController::class, 'assign'])->middleware('throttle:30,1');
         Route::post('/kpi-handoffs/{handoff}', [KpiHandoffController::class, 'change'])->whereNumber('handoff')->middleware('throttle:30,1');
         Route::post('/personal-plan/start', [DeliveryController::class, 'startPersonalWork'])->middleware('throttle:30,1');
+        Route::post('/assignments/{assignment}/co-owners', [DeliveryController::class, 'assignCoOwners'])->whereNumber('assignment')->middleware('throttle:30,1');
         Route::put('/assignments/{assignment}/tasks', [DeliveryController::class, 'breakdown'])->whereNumber('assignment')->middleware('throttle:30,1');
         Route::put('/tasks/{task}/deadline', [DeliveryController::class, 'extendDeadline'])->whereNumber('task')->middleware('throttle:30,1');
         Route::put('/tasks/{task}/progress', [DeliveryController::class, 'progress'])->whereNumber('task')->middleware('throttle:30,1');
@@ -94,6 +113,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::get('/workspace', [HofWorkController::class, 'workspace']);
         Route::post('/assignments', [HofWorkController::class, 'assign'])->middleware('throttle:30,1');
         Route::post('/kpi-assignments', [KpiAssignmentController::class, 'assign'])->middleware('throttle:30,1');
+        Route::post('/kpa-assignments', [KpiAssignmentController::class, 'assignKpa'])->middleware('throttle:30,1');
         Route::put('/assignments/{assignment}/progress', [HofWorkController::class, 'progress'])->whereNumber('assignment')->middleware('throttle:30,1');
     });
     Route::middleware(['auth', RequirePlanningAccess::class])->prefix('planning')->group(function () {
@@ -104,6 +124,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/work/tasks/{task}/work-items', [OngoingWorkController::class, 'saveTask'])->whereNumber('task')->middleware('throttle:30,1');
         Route::post('/work/assignments', [HofWorkController::class, 'assign'])->middleware('throttle:30,1');
         Route::post('/work/kpi-assignments', [KpiAssignmentController::class, 'assign'])->middleware('throttle:30,1');
+        Route::post('/work/kpa-assignments', [KpiAssignmentController::class, 'assignKpa'])->middleware('throttle:30,1');
         Route::post('/work/kpi-handoffs/{handoff}', [KpiHandoffController::class, 'change'])->whereNumber('handoff')->middleware('throttle:30,1');
         Route::put('/work/assignments/{assignment}/tasks', [DeliveryController::class, 'breakdown'])->whereNumber('assignment')->middleware('throttle:30,1');
         Route::put('/work/tasks/{task}/tasks', [DeliveryController::class, 'breakdownTask'])->whereNumber('task')->middleware('throttle:30,1');
@@ -116,6 +137,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::put('/plans/{plan}', [PerformancePlanController::class, 'update'])->whereNumber('plan')->middleware('throttle:30,1');
         Route::delete('/plans/{plan}', [PerformancePlanController::class, 'destroy'])->whereNumber('plan')->middleware('throttle:30,1');
         Route::post('/plans/{plan}/publish', [PerformancePlanController::class, 'publish'])->whereNumber('plan')->middleware('throttle:30,1');
+        Route::post('/plans/{plan}/clone', [PerformancePlanController::class, 'clonePlan'])->whereNumber('plan')->middleware('throttle:30,1');
     });
     Route::middleware(['auth', RequireSystemAdmin::class])->prefix('admin')->group(function () {
         Route::get('/workspace', [AdminController::class, 'workspace']);

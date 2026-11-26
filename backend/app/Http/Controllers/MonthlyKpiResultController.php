@@ -25,8 +25,10 @@ class MonthlyKpiResultController extends Controller
         $rows = [];
 
         foreach (DB::table('performance_plans')->where('year', $year)->whereNotNull('published_revision')->get() as $plan) {
-            $submissions = DB::table('monthly_kpi_submissions')->where('plan_id', $plan->id)->where('month', $month)
-                ->orderByDesc('attempt')->get()->groupBy('kpi_code');
+            $rawSubmissions = DB::table('monthly_kpi_submissions')->where('plan_id', $plan->id)->where('month', $month)
+                ->orderByDesc('attempt')->get();
+            $attachments = EvidenceAttachmentController::forItems('monthly_kpi_submission', $rawSubmissions->pluck('id')->map(fn ($id) => (int) $id)->all());
+            $submissions = $rawSubmissions->groupBy('kpi_code');
             $kpis = $this->monthlyKpis($plan);
             if ($submissions->isNotEmpty()) {
                 $kpis += $this->archivedKpis($plan, $submissions->except(array_keys($kpis)));
@@ -63,6 +65,7 @@ class MonthlyKpiResultController extends Controller
                 $rows[] = [
                     'plan_id' => (int) $plan->id, 'plan_code' => $plan->code, 'kpi_code' => $code,
                     'title' => $kpi['kpi_title'], 'kpa' => $kpi['kpa_title'], 'department' => $kpi['department'],
+                    'source_document' => $kpi['source_document'] ?? null,
                     'reporter' => $people[$kpi['reporter_id']] ?? null, 'reviewer' => $people[$kpi['reviewer_id']] ?? null,
                     'reviewer_id' => $kpi['reviewer_id'], 'plan_owner_id' => (int) $plan->owner_id,
                     'target' => $target, 'actual' => $actual, 'unit' => $latest->target_unit ?? $kpi['target_unit'],
@@ -72,9 +75,11 @@ class MonthlyKpiResultController extends Controller
                     'can_assign_reviewer' => false, 'self_confirm' => $selfConfirm,
                     'context' => $kpi['context'],
                     'history' => $history->map(fn ($item) => [
+                        'id' => (int) $item->id,
                         'attempt' => (int) $item->attempt, 'actual' => (float) $item->actual_value, 'status' => $item->status,
                         'submitted_by' => $people[$item->submitted_by], 'created_at' => $item->created_at,
                         'reviewed_by' => $people[$item->reviewed_by] ?? null, 'reviewed_at' => $item->reviewed_at,
+                        ...($isParticipant || $isPlanOwner || $editor || $user->system_role === 'md' ? ['attachments' => $attachments[(int) $item->id] ?? []] : []),
                         ...($isParticipant || $isPlanOwner ? ['evidence' => $item->evidence, 'evidence_url' => $item->evidence_url, 'review_note' => $item->review_note] : []),
                     ])->all(),
                 ];
@@ -87,6 +92,7 @@ class MonthlyKpiResultController extends Controller
     public function submit(Request $request): JsonResponse
     {
         $this->authorizeWorkspace($request);
+        EvidenceAttachmentController::validateRequest($request);
         $data = $request->validate([
             ...$this->contextRules(), 'month' => ['required', 'integer', 'between:1,12'],
             'attempt' => ['required', 'integer', 'min:0'],
@@ -107,7 +113,7 @@ class MonthlyKpiResultController extends Controller
             if ($latest?->status === 'submitted') {
                 DB::table('monthly_kpi_submissions')->where('id', $latest->id)->update(['status' => 'superseded']);
             }
-            DB::table('monthly_kpi_submissions')->insert([
+            $submissionId = DB::table('monthly_kpi_submissions')->insertGetId([
                 'plan_id' => $plan->id, 'kpi_code' => $data['kpi_code'], 'month' => $data['month'],
                 'attempt' => (int) $data['attempt'] + 1, 'source_revision' => $latest->source_revision ?? $plan->published_revision,
                 'target_value' => $latest->target_value ?? $kpi['target_value'],
@@ -117,6 +123,7 @@ class MonthlyKpiResultController extends Controller
                 'reviewed_by' => null, 'reviewed_at' => $selfConfirm ? now() : null,
                 'review_note' => $selfConfirm ? 'Monthly result confirmed by the HOF.' : null,
             ]);
+            EvidenceAttachmentController::storeFiles($request, 'monthly_kpi_submission', $submissionId);
 
             if (! $selfConfirm) {
                 NotificationController::send($kpi['reviewer_id'], 'monthly-submitted:'.$plan->id.':'.$data['kpi_code'].':'.$data['month'].':'.((int) $data['attempt'] + 1), 'kpi_submission',

@@ -167,6 +167,13 @@
   font-weight: 700;
 }
 
+.sc-doc {
+  min-width: 150px;
+  white-space: pre-line;
+  font-size: 0.78rem;
+  color: var(--ink);
+}
+
 .sc-activities {
   min-width: 260px;
 }

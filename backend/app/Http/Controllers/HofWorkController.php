@@ -104,7 +104,11 @@ class HofWorkController extends Controller
                     $rows[] = [
                         'plan_id' => (int) $plan->id, 'plan_code' => $plan->code, 'year' => (int) $plan->year,
                         'source_revision' => (int) $plan->published_revision, 'activity_code' => $activity['code'],
-                        ...$source, 'personal_weight' => round($kpa['weight'] * $kpi['weight'] * $activity['weight'], 8),
+                        ...$source, 'kpa_category' => $kpa['category'] ?? null,
+                        'source_document' => $kpi['source_document'] ?? null,
+                        'execution_mode' => $activity['execution_mode'] ?? 'delivery',
+                        'sla_hours' => isset($activity['sla_hours']) && $activity['sla_hours'] !== null ? (int) $activity['sla_hours'] : null,
+                        'personal_weight' => round($kpa['weight'] * $kpi['weight'] * $activity['weight'], 8),
                         'source_signature' => hash('sha256', json_encode($source, JSON_PRESERVE_ZERO_FRACTION)),
                     ];
                 }
@@ -121,6 +125,21 @@ class HofWorkController extends Controller
         $managers = $this->managers($owner, $departments);
         $assignments = DB::table('work_assignments')->where('owner_id', $owner)->get();
         $delegations = DB::table('kpi_delegations')->where('owner_id', $owner)->get();
+        $asgnCoOwners = $assignments->isEmpty() ? collect() : DB::table('assignment_co_owners')
+            ->whereIn('work_assignment_id', $assignments->pluck('id'))
+            ->where('scope', 'assignment')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('work_assignment_id');
+        $kpiCoOwners = $delegations->isEmpty() ? collect() : DB::table('kpi_delegation_co_owners')
+            ->whereIn('kpi_delegation_id', $delegations->pluck('id'))
+            ->orderBy('id')
+            ->get()
+            ->groupBy('kpi_delegation_id');
+        foreach ($delegations as $del) {
+            $ids = ($kpiCoOwners->get($del->id) ?? collect())->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+            $del->co_owner_ids = array_values(array_unique([(int) $del->assignee_id, ...$ids]));
+        }
         $rows = [];
         $seen = [];
         foreach (DB::table('performance_plans')->where('owner_id', $owner)->whereNotNull('published_revision')->orderByDesc('year')->get() as $plan) {
@@ -134,6 +153,8 @@ class HofWorkController extends Controller
                     $assignment->reported_progress = (float) $assignment->reported_progress;
                     $assignment->confirmed_progress = (float) $assignment->confirmed_progress;
                     $assignment->due_date = $assignment->due_date ? substr((string) $assignment->due_date, 0, 10) : null;
+                    $coIds = ($asgnCoOwners->get($assignment->id) ?? collect())->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+                    $assignment->co_owner_ids = array_values(array_unique([(int) $assignment->assignee_id, ...$coIds]));
                     $assignment->own_review_configured = (int) $assignment->owner_id === (int) $assignment->assignee_id && DB::table('delivery_tasks')->where('assignment_id', $assignment->id)->where('generation', $assignment->delivery_generation)->where('is_active', true)->exists();
                     if (! app(DeliveryController::class)->context($assignment)['valid']) {
                         $assignment->confirmed_progress = 0;
@@ -192,7 +213,10 @@ class HofWorkController extends Controller
         $data = $request->validate([
             'plan_id' => ['required', 'integer'], 'activity_code' => ['required', 'string', 'max:64'],
             'source_revision' => ['required', 'integer', 'min:1'], 'version' => ['required', 'integer', 'min:0'],
-            'assignee_id' => ['required', 'integer'], 'due_date' => ['nullable', 'date_format:Y-m-d'],
+            'assignee_id' => ['required_without:assignee_ids', 'nullable', 'integer'],
+            'assignee_ids' => ['sometimes', 'array', 'min:1', 'max:10'],
+            'assignee_ids.*' => ['integer'],
+            'due_date' => ['nullable', 'date_format:Y-m-d'],
             'instructions' => ['nullable', 'string', 'max:1000'],
             'use_kpi_owner' => ['sometimes', 'boolean'],
             'proposed_personal_weight' => ['nullable', 'numeric', 'between:0,1'],
@@ -217,8 +241,15 @@ class HofWorkController extends Controller
                 $summary = collect(app(KpiAssignmentController::class)->summaries($this->activities($plan), collect([$delegation])))->firstWhere('kpi_code', $activity['kpi_code']);
                 abort_unless($summary && $summary['valid'], 409, 'Review the changed KPI delegation before restoring inherited ownership.');
             }
-            $assignee = $inherit ? (int) $delegation->assignee_id : (int) $data['assignee_id'];
-            $record = $this->writeAssignment($request, $plan, $activity, $assignee, $data, $delegation, $inherit);
+            if ($inherit) {
+                $delCoIds = DB::table('kpi_delegation_co_owners')->where('kpi_delegation_id', $delegation->id)->orderBy('id')->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+                $assignees = array_values(array_unique([(int) $delegation->assignee_id, ...$delCoIds]));
+            } else {
+                $rawIds = ! empty($data['assignee_ids']) ? $data['assignee_ids'] : [$data['assignee_id']];
+                $assignees = array_values(array_unique(array_map('intval', $rawIds)));
+            }
+            $assignee = $assignees[0];
+            $record = $this->writeAssignment($request, $plan, $activity, $assignee, $data, $delegation, $inherit, $assignees);
             if (isset($data['proposed_personal_weight'])) {
                 $key = 'assignment:'.$record->id.':'.$record->delivery_generation;
                 if ($this->recipientRole((int) $plan->owner_id, $assignee, $activity['department_id']) === 'employee') {
@@ -232,12 +263,18 @@ class HofWorkController extends Controller
         return response()->json(['message' => 'Assignment saved.']);
     }
 
-    public function writeAssignment(Request $request, object $plan, array $activity, int $assignee, array $data, ?object $delegation = null, bool $inherit = false): object
+    public function writeAssignment(Request $request, object $plan, array $activity, int $assignee, array $data, ?object $delegation = null, bool $inherit = false, array $coOwners = []): object
     {
-        $role = $this->recipientRole((int) $plan->owner_id, $assignee, (int) $activity['department_id']);
-        if ($role === null) {
-            throw ValidationException::withMessages(['assignee_id' => 'Choose yourself, a reporting manager or an employee under your HOF scope in this department.']);
+        $coOwners = array_values(array_unique(array_map('intval', $coOwners !== [] ? [$assignee, ...$coOwners] : [$assignee])));
+        $rolesByUser = [];
+        foreach ($coOwners as $uid) {
+            $memberRole = $this->recipientRole((int) $plan->owner_id, $uid, (int) $activity['department_id']);
+            if ($memberRole === null) {
+                throw ValidationException::withMessages(['assignee_id' => 'Choose yourself, a reporting manager or an employee under your HOF scope in this department.']);
+            }
+            $rolesByUser[$uid] = $memberRole;
         }
+        $role = $rolesByUser[$assignee];
         $existing = DB::table('work_assignments')->where('plan_id', $plan->id)->where('activity_code', $activity['activity_code'])->lockForUpdate()->first();
         $reset = ! $existing || (int) $existing->assignee_id !== $assignee || $existing->source_signature !== $activity['source_signature']
             || $existing->recipient_role !== $role || ! app(DeliveryController::class)->context($existing)['valid'];
@@ -249,8 +286,10 @@ class HofWorkController extends Controller
             'due_date' => $data['due_date'] ?? null, 'instructions' => $data['instructions'] ?? null,
             'version' => ($existing->version ?? 0) + 1, 'updated_at' => now(),
         ];
+        $isOperational = ($activity['execution_mode'] ?? 'delivery') === 'operational';
         if ($reset) {
-            $attributes = [...$attributes, 'reported_progress' => 0, 'progress_note' => null, 'confirmed_progress' => 0, 'delivery_generation' => $existing ? $existing->delivery_generation + 1 : 1];
+            $baseline = $isOperational ? 100 : 0;
+            $attributes = [...$attributes, 'reported_progress' => $baseline, 'progress_note' => null, 'confirmed_progress' => $baseline, 'delivery_generation' => $existing ? $existing->delivery_generation + 1 : 1];
         }
         if ($existing) {
             DB::table('work_assignments')->where('id', $existing->id)->update($attributes);
@@ -259,17 +298,38 @@ class HofWorkController extends Controller
             $id = DB::table('work_assignments')->insertGetId([...$attributes, 'plan_id' => $plan->id, 'activity_code' => $activity['activity_code'], 'created_at' => now()]);
         }
         $record = DB::table('work_assignments')->find($id);
-        if (! $inherit && $assignee !== (int) $request->user()->id && ($reset || $existing->due_date != $attributes['due_date'] || $existing->instructions !== $attributes['instructions'])) {
-            NotificationController::send($assignee, 'assignment:'.$id.':'.$record->version, 'assignment', 'Activity assigned or updated: '.$activity['activity'], ['workspace' => 'delivery', 'page' => $role === 'employee' ? 'tasks' : 'activities', 'search' => $activity['activity']]);
-        }
-        if (in_array($role, ['employee', 'own'], true) && ($reset || ! DB::table('delivery_tasks')->where('assignment_id', $id)->where('generation', $record->delivery_generation)->where('is_active', true)->exists())) {
-            DB::table('delivery_tasks')->insert([
+        $hasDirectExecutor = collect($rolesByUser)->contains(fn ($r) => in_array($r, ['employee', 'own'], true));
+        $sharedTask = DB::table('delivery_tasks')->where('assignment_id', $id)->where('generation', $record->delivery_generation)->where('is_active', true)->whereNull('parent_task_id')->orderBy('id')->first();
+        if ($hasDirectExecutor && ($reset || ! $sharedTask)) {
+            $taskId = DB::table('delivery_tasks')->insertGetId([
                 'assignment_id' => $id, 'generation' => $record->delivery_generation, 'manager_id' => $plan->owner_id,
                 'assignee_id' => $assignee, 'reviewer_id' => $plan->owner_id, 'title' => mb_substr($activity['activity'], 0, 500), 'weight' => 1,
+                'status' => $isOperational ? 'approved' : 'not_started',
+                'reported_progress' => $isOperational ? 100 : 0,
+                'confirmed_progress' => $isOperational ? 100 : 0,
                 'due_date' => $attributes['due_date'], 'instructions' => $attributes['instructions'], 'created_at' => now(), 'updated_at' => now(),
             ]);
+            $sharedTask = (object) ['id' => $taskId];
         }
-        $this->audit($request, 'work.assigned', $activity['activity_code'], $existing ? (array) $existing : null, $attributes);
+        $previousCoOwners = DB::table('assignment_co_owners')->where('work_assignment_id', $id)->where('scope', 'assignment')->pluck('user_id')->map(fn ($uid) => (int) $uid)->all();
+        DB::table('assignment_co_owners')->where('work_assignment_id', $id)->where('scope', 'assignment')->delete();
+        foreach ($coOwners as $uid) {
+            $memberRole = $rolesByUser[$uid];
+            DB::table('assignment_co_owners')->insert([
+                'work_assignment_id' => $id,
+                'task_id' => $sharedTask && in_array($memberRole, ['employee', 'own'], true) ? (int) $sharedTask->id : null,
+                'scope' => 'assignment',
+                'user_id' => $uid,
+                'recipient_role' => $memberRole,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            if (! $inherit && $uid !== (int) $request->user()->id && ($reset || ! in_array($uid, $previousCoOwners, true) || $existing?->due_date != $attributes['due_date'] || $existing?->instructions !== $attributes['instructions'])) {
+                $sharedLabel = count($coOwners) > 1 ? ' (shared with '.count($coOwners).' co-owners)' : '';
+                NotificationController::send($uid, 'assignment:'.$id.':'.$record->version.':'.$uid, 'assignment', 'Activity assigned or updated'.$sharedLabel.': '.$activity['activity'], ['workspace' => 'delivery', 'page' => $memberRole === 'employee' ? 'tasks' : 'activities', 'search' => $activity['activity']]);
+            }
+        }
+        $this->audit($request, 'work.assigned', $activity['activity_code'], $existing ? (array) $existing : null, [...$attributes, 'co_owner_ids' => $coOwners]);
 
         return $record;
     }

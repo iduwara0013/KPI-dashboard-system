@@ -177,6 +177,101 @@ class PerformancePlanController extends Controller
         return response()->json(['id' => $plan]);
     }
 
+    public function clonePlan(Request $request, int $plan): JsonResponse
+    {
+        $this->requireEditor($request);
+        $record = $this->findAuthorized($request, $plan);
+        $this->requireManagedPlan($request, $plan);
+        $data = $request->validate([
+            'year' => ['required', 'integer', 'between:2000,2100'],
+            'code' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'title' => ['required', 'string', 'max:180'],
+            'owner_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
+        ]);
+
+        $source = $this->document($record);
+        $targetYear = (int) $data['year'];
+        $targetOwner = isset($data['owner_id']) ? (int) $data['owner_id'] : (int) $source['owner_id'];
+        $shiftDate = static function (?string $date) use ($targetYear): ?string {
+            if (! $date || strlen($date) < 10) {
+                return null;
+            }
+            $monthDay = substr($date, 5, 5);
+            if ($monthDay === '02-29' && ! checkdate(2, 29, $targetYear)) {
+                $monthDay = '02-28';
+            }
+
+            return sprintf('%04d-%s', $targetYear, $monthDay);
+        };
+
+        $kpas = [];
+        foreach ($source['kpas'] as $kpaIndex => $kpa) {
+            $kpis = [];
+            foreach ($kpa['kpis'] as $kpiIndex => $kpi) {
+                $activities = [];
+                foreach ($kpi['activities'] as $actIndex => $act) {
+                    $subActivities = [];
+                    foreach ($act['sub_activities'] ?? [] as $subIndex => $sub) {
+                        $subActivities[] = [
+                            'code' => sprintf('SUB-%d-%d-%d-%d-%d', $targetYear, $kpaIndex + 1, $kpiIndex + 1, $actIndex + 1, $subIndex + 1),
+                            'title' => $sub['title'],
+                            'weight' => $sub['weight'],
+                            'due_date' => $shiftDate($sub['due_date'] ?? null),
+                            'notes' => $sub['notes'] ?? null,
+                        ];
+                    }
+                    $activities[] = [
+                        'code' => sprintf('ACT-%d-%d-%d-%d', $targetYear, $kpaIndex + 1, $kpiIndex + 1, $actIndex + 1),
+                        'title' => $act['title'],
+                        'weight' => $act['weight'],
+                        'execution_mode' => $act['execution_mode'] ?? 'delivery',
+                        'sla_hours' => $act['sla_hours'] ?? null,
+                        'due_date' => $shiftDate($act['due_date'] ?? null),
+                        'notes' => $act['notes'] ?? null,
+                        'sub_activities' => $subActivities,
+                    ];
+                }
+                $kpis[] = [
+                    'code' => sprintf('KPI-%d-%d-%d', $targetYear, $kpaIndex + 1, $kpiIndex + 1),
+                    'title' => $kpi['title'],
+                    'weight' => $kpi['weight'],
+                    'target_value' => $kpi['target_value'] ?? null,
+                    'target_unit' => $kpi['target_unit'] ?? null,
+                    'frequency' => $kpi['frequency'] ?? null,
+                    'direction' => $kpi['direction'] ?? null,
+                    'source_document' => $kpi['source_document'] ?? null,
+                    'notes' => $kpi['notes'] ?? null,
+                    'activities' => $activities,
+                ];
+            }
+            $kpas[] = [
+                'code' => sprintf('KPA-%d-%d', $targetYear, $kpaIndex + 1),
+                'title' => $kpa['title'],
+                'department_id' => (int) $kpa['department_id'],
+                'category' => $kpa['category'] ?? null,
+                'weight' => $kpa['weight'],
+                'notes' => $kpa['notes'] ?? null,
+                'kpis' => $kpis,
+            ];
+        }
+
+        $cloned = [
+            'code' => strtoupper($data['code']),
+            'title' => $data['title'],
+            'owner_id' => $targetOwner,
+            'year' => $targetYear,
+            'kpas' => $kpas,
+        ];
+
+        $response = $this->createDraft($request, $cloned);
+        $payload = $response->getData(true);
+
+        return response()->json([
+            'id' => $payload['id'],
+            'message' => 'Plan cloned to '.$targetYear.' as a draft.',
+        ], 201);
+    }
+
     public function deletionPreview(Request $request, int $plan): JsonResponse
     {
         $this->requireEditor($request);
@@ -250,6 +345,10 @@ class PerformancePlanController extends Controller
             DB::table('kpi_handoffs')->whereIn('id', $details['handoff_ids'])->delete();
             DB::table('delivery_work_periods')->whereIn('assignment_id', $assignmentIds)->delete();
             DB::table('task_submissions')->whereIn('task_id', $taskIds)->delete();
+            DB::table('service_incidents')->whereIn('blocked_task_id', $taskIds)->update(['blocked_task_id' => null]);
+            DB::table('service_incidents')->whereIn('work_assignment_id', $assignmentIds)->update(['work_assignment_id' => null]);
+            DB::table('assignment_co_owners')->whereIn('work_assignment_id', $assignmentIds)->delete();
+            DB::table('kpi_delegation_co_owners')->whereIn('kpi_delegation_id', $details['delegation_ids'])->delete();
             DB::table('delivery_tasks')->whereIn('assignment_id', $assignmentIds)->delete();
             DB::table('work_assignments')->where('plan_id', $plan)->delete();
             DB::table('kpi_delegations')->where('plan_id', $plan)->delete();
@@ -363,11 +462,14 @@ class PerformancePlanController extends Controller
             'kpas.*.kpis.*.target_unit' => ['nullable', Rule::in(['percent', 'count', 'LKR', 'days', 'hours', 'other'])],
             'kpas.*.kpis.*.frequency' => ['nullable', Rule::in(['Monthly', 'Quarterly', 'Annually', 'On completion'])],
             'kpas.*.kpis.*.direction' => ['nullable', Rule::in(['higher', 'lower'])],
+            'kpas.*.kpis.*.source_document' => ['nullable', 'string', 'max:1000'],
             'kpas.*.kpis.*.notes' => ['nullable', 'string', 'max:1000'],
             'kpas.*.kpis.*.activities' => ['present', 'array', 'max:50'],
             'kpas.*.kpis.*.activities.*.code' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
             'kpas.*.kpis.*.activities.*.title' => ['required', 'string', 'max:1000'],
             'kpas.*.kpis.*.activities.*.weight' => ['nullable', 'numeric', 'between:0,1'],
+            'kpas.*.kpis.*.activities.*.execution_mode' => ['nullable', Rule::in(['delivery', 'operational'])],
+            'kpas.*.kpis.*.activities.*.sla_hours' => ['nullable', 'integer', 'between:1,720'],
             'kpas.*.kpis.*.activities.*.due_date' => ['nullable', 'date_format:Y-m-d'],
             'kpas.*.kpis.*.activities.*.notes' => ['nullable', 'string', 'max:1000'],
             'kpas.*.kpis.*.activities.*.sub_activities' => ['sometimes', 'array', 'max:50'],
@@ -493,6 +595,9 @@ class PerformancePlanController extends Controller
                 'category' => $item['category'] ?? null, 'weight' => $item['weight'],
                 'target_value' => $item['target_value'] ?? null, 'target_unit' => $item['target_unit'] ?? null,
                 'frequency' => $item['frequency'] ?? null, 'direction' => $item['direction'] ?? null,
+                'source_document' => $item['source_document'] ?? null,
+                'execution_mode' => $kind === 'activity' ? ($item['execution_mode'] ?? 'delivery') : 'delivery',
+                'sla_hours' => $kind === 'activity' && ($item['execution_mode'] ?? 'delivery') === 'operational' && isset($item['sla_hours']) && $item['sla_hours'] !== '' ? (int) $item['sla_hours'] : null,
                 'due_date' => $item['due_date'] ?? null, 'notes' => $item['notes'] ?? null,
                 'display_order' => $order, 'is_active' => true,
             ];
@@ -567,6 +672,9 @@ class PerformancePlanController extends Controller
             'category' => $item->category, 'weight' => $item->weight === null ? null : (float) $item->weight,
             'target_value' => $item->target_value === null ? null : (float) $item->target_value,
             'target_unit' => $item->target_unit, 'frequency' => $item->frequency, 'direction' => $item->direction,
+            'source_document' => $item->source_document ?? null,
+            'execution_mode' => $item->execution_mode ?? 'delivery',
+            'sla_hours' => isset($item->sla_hours) && $item->sla_hours !== null ? (int) $item->sla_hours : null,
             'due_date' => $item->due_date ? substr((string) $item->due_date, 0, 10) : null, 'notes' => $item->notes,
             'changed_at' => $item->changed_at,
         ];

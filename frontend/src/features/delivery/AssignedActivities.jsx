@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { ChevronRight, ClipboardList, Eye, FolderTree, Plus, Target } from 'lucide-react';
+import { ChevronRight, ClipboardList, FolderTree, Target } from 'lucide-react';
+/* LEGACY TASK-DIVISION icons (commented out per request — uncomment with breakdown button below to re-enable):
+import { Eye, Plus } from 'lucide-react';
+*/
 import Timeliness from '../../components/Timeliness.jsx';
 import { Badge, Empty, InfoDetails } from '../../components/ui.jsx';
 import { Progress, TaskBadge } from './DeliveryUi.jsx';
@@ -14,13 +17,17 @@ function Level({ className, summary, children, initiallyOpen }) {
 
 function Activity({ parent, weights, person, onAction, initiallyOpen }) {
   return <article className="delivery-parent"><Level className="assigned-activity" initiallyOpen={initiallyOpen} summary={<>
-    <ClipboardList size={18} /><div className="work-level-title"><small>ACTIVITY</small><h4>{parent.activity}</h4><span>{parent.tasks.filter(task => task.status === 'approved').length} of {parent.tasks.length} items approved · {parent.due_date ? `Due ${parent.due_date}` : 'No deadline'}</span></div>
+    <ClipboardList size={18} /><div className="work-level-title"><small>ACTIVITY{parent.execution_mode === 'operational' ? ` · OPERATIONAL / SLA${parent.sla_hours ? ` (${parent.sla_hours}h)` : ''}` : ''}</small><h4>{parent.activity}</h4><span>{parent.execution_mode === 'operational' ? `Operational baseline · ${Number(parent.confirmed_progress)}% active` : `${parent.tasks.filter(task => task.status === 'approved').length} of ${parent.tasks.length} items approved`} · {parent.due_date ? `Due ${parent.due_date}` : 'No deadline'}</span></div>
     <div className="work-level-score"><strong>{pct(weights.activity)}</strong><small>within my assigned KPI</small></div><div className="work-level-score work-approved"><strong>{Number(parent.confirmed_progress)}%</strong><small>approved</small></div>
   </>}><div className="assigned-activity-body">
-    <div className="assigned-activity-actions"><span>{pct(weights.overall)} of my assigned work{parent.assigned_by_id ? ` · Assigned by ${person(parent.assigned_by_id)}` : ''}</span>{parent.valid && !parent.breakdown_locked && !parent.tasks.length && <button className="btn btn-secondary" onClick={() => onAction('activity-owner', parent)}>Assign activity / keep with me</button>}<button className="btn btn-secondary" disabled={!parent.valid} onClick={() => onAction('breakdown', parent)}>{parent.breakdown_locked ? <Eye size={16} /> : <Plus size={16} />}{parent.tasks.some(task => task.work_points != null) ? 'Manage work items' : parent.breakdown_locked ? 'View tasks' : parent.tasks.length ? 'Edit task breakdown' : 'Create task breakdown'}</button></div>
+    <div className="assigned-activity-actions"><span>{pct(weights.overall)} of my assigned work{parent.assigned_by_id ? ` · Assigned by ${person(parent.assigned_by_id)}` : ''}{parent.co_owner_ids?.length > 1 ? ` · Shared (${parent.co_owner_ids.map(person).join(', ')})` : ''}</span>{parent.valid && !parent.breakdown_locked && <button className="btn btn-secondary" onClick={() => onAction('activity-owner', parent)}>{parent.tasks.length ? 'Edit / share activity owner(s)' : 'Assign / share activity'}</button>}
+      {/* LEGACY TASK-DIVISION (commented out per request — uncomment to re-enable sub-task splitting / ongoing work items):
+      <button className="btn btn-secondary" disabled={!parent.valid} onClick={() => onAction('breakdown', parent)}>{parent.breakdown_locked ? <Eye size={16} /> : <Plus size={16} />}{parent.tasks.some(task => task.work_points != null) ? 'Manage work items' : parent.breakdown_locked ? 'View tasks' : parent.tasks.length ? 'Edit task breakdown' : 'Create task breakdown'}</button>
+      */}
+    </div>
     {parent.instructions && <InfoDetails title="Instructions"><p className="delivery-instructions">{parent.instructions}</p></InfoDetails>}
     {!parent.valid ? <div className="delivery-warning">This activity or reporting relationship changed. Ask the HOF to review its assignment before continuing.</div> : <>
-      <div className="delivery-parent-progress"><Progress label="Reported" value={parent.reported_progress} /><Progress label="Approved completion" value={parent.confirmed_progress} approved /><Timeliness value={parent.timeliness} compact /><span>{parent.allocation_ready ? '100% allocated' : 'Breakdown needed'}</span></div>
+      <div className="delivery-parent-progress"><Progress label="Reported" value={parent.reported_progress} /><Progress label="Approved completion" value={parent.confirmed_progress} approved /><Timeliness value={parent.timeliness} compact /><span>{parent.execution_mode === 'operational' ? 'Operational / SLA mode' : parent.allocation_ready ? '100% allocated' : 'Awaiting assignment'}</span></div>
       {parent.tasks.length > 0 && <InfoDetails title={`Tasks (${parent.tasks.length})`}><div className="delivery-task-preview">{parent.tasks.map(task => <div className="deadline-preview-action" key={task.id}><button onClick={() => onAction('history', parent, task)}><span>{task.title}<small>{person(task.assignee_id)}</small></span><strong>{pct(task.weight)}</strong><TaskBadge task={task} /></button>{task.can_extend_deadline && <button className="text-button" onClick={() => onAction('deadline', parent, task)}>Extend deadline</button>}</div>)}</div></InfoDetails>}
     </>}
   </div></Level></article>;

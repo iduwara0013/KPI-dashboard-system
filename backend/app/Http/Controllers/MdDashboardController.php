@@ -42,6 +42,7 @@ class MdDashboardController extends Controller
                     'key' => $plan->id.':'.$row['activity_code'], 'plan_code' => $plan->code,
                     'owner_id' => (int) $plan->owner_id, 'owner_name' => $people[$plan->owner_id]->name ?? 'Previous HOF',
                     'department_id' => $row['department_id'], 'kpa' => $row['kpa_title'], 'kpi' => $row['kpi_title'],
+                    'source_document' => $row['source_document'] ?? null,
                     'activity' => $row['activity'], 'code' => $row['activity_code'], 'weight' => $row['personal_weight'],
                     'assignee' => $assignment ? ($people[$assignment->assignee_id]->name ?? 'Previous owner') : null,
                     'timeliness' => $valid && $ready ? ($row['timeliness'] ?? null) : null,

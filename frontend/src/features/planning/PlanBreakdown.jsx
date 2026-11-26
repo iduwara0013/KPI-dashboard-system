@@ -5,7 +5,7 @@ import './breakdown.css';
 
 const pct = value => `${Number((Number(value) * 100).toFixed(2))}%`;
 
-export default function PlanBreakdown({ activities, departmentOf, assigneeOf, onAssign, onAssignKpi }) {
+export default function PlanBreakdown({ activities, departmentOf, assigneeOf, onAssign, onAssignKpi, onAssignKpa, onAssignScorecard }) {
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState(new Set());
   const [expandedDetails, setExpandedDetails] = useState(new Set());
@@ -25,7 +25,33 @@ export default function PlanBreakdown({ activities, departmentOf, assigneeOf, on
     }
     return [...groups.values()].map(area => ({ ...area, kpis: [...area.kpis.values()] }));
   }, [activities]);
-  const kpiCount = areas.reduce((total, area) => total + area.kpis.length, 0);
+  const scorecards = useMemo(() => {
+    const groups = new Map();
+    for (const area of areas) {
+      const cat = String(area.kpa_category || '').trim() || 'General';
+      const key = `${area.plan_id}:${area.department_id}:${cat.toLowerCase()}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          plan_id: area.plan_id,
+          department_id: area.department_id,
+          source_revision: area.source_revision,
+          year: area.year,
+          category: cat,
+          kpa_count: 0,
+          kpi_count: 0,
+          activity_count: 0,
+          personal_weight: 0,
+        });
+      }
+      const g = groups.get(key);
+      g.kpa_count += 1;
+      g.kpi_count += area.kpis.length;
+      g.activity_count += area.kpis.reduce((sum, k) => sum + k.activities.length, 0);
+      g.personal_weight += Number(area.kpa_weight || 0);
+    }
+    return [...groups.values()];
+  }, [areas]);
   const allocation = areas.reduce((total, area) => total + Number(area.kpa_weight), 0);
   const query = search.trim().toLowerCase();
   const matches = value => String(value || '').toLowerCase().includes(query);
@@ -41,16 +67,33 @@ export default function PlanBreakdown({ activities, departmentOf, assigneeOf, on
       <article className="legend-kpi"><span className="breakdown-level-icon"><Target size={22} /></span><div><small>02 · MEASUREMENT</small><h2>KPI <span>Key Performance Indicator</span></h2><p>The target used to measure that area.</p></div><ArrowRight className="legend-arrow" size={17} /></article>
       <article className="legend-activity"><span className="breakdown-level-icon"><ClipboardList size={22} /></span><div><small>03 · DELIVERY</small><h2>Activity <span>Work to be done</span></h2><p>The actions needed to deliver the KPI.</p></div></article>
     </section></details>
-    <div className="breakdown-totals"><div><strong>{areas.length}</strong><span>KPAs</span></div><div><strong>{kpiCount}</strong><span>KPIs</span></div><div><strong>{activities.length}</strong><span>Activities</span></div><p><strong>{pct(allocation)}</strong> of your personal plan in this scope<small>Weights show allocation, not completed performance.</small></p></div>
+    <div className="breakdown-totals"><div><strong>{areas.length}</strong><span>KPAs</span></div><div><strong>{areas.reduce((total, area) => total + area.kpis.length, 0)}</strong><span>KPIs</span></div><div><strong>{activities.length}</strong><span>Activities</span></div><p><strong>{pct(allocation)}</strong> of your personal plan in this scope<small>Weights show allocation, not completed performance.</small></p></div>
+    {onAssignScorecard && scorecards.length > 0 && (
+      <section className="panel" style={{ marginBottom: 14, padding: 14 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+          <div><strong style={{ fontSize: 14 }}>Assign by Balanced Scorecard (share among 2–3+ people)</strong><small style={{ display: 'block', color: '#64748b' }}>Assign an entire Balanced Scorecard category (e.g., Finance) to multiple co-owners at once.</small></div>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {scorecards.map(sc => (
+            <button key={sc.key} type="button" className="btn btn-secondary btn-small" onClick={() => onAssignScorecard(sc)}>
+              <UserCheck size={14} />Assign {sc.category} ({sc.kpa_count} KPA{sc.kpa_count === 1 ? '' : 's'} · {pct(sc.personal_weight)})
+            </button>
+          ))}
+        </div>
+      </section>
+    )}
     <div className="breakdown-toolbar"><label className="breakdown-search"><Search size={16} /><input aria-label="Search plan breakdown" placeholder="Find a KPA, KPI or activity…" value={search} onChange={e => setSearch(e.target.value)} /></label><div><button className="text-button" disabled={Boolean(query)} onClick={() => { setCollapsed(new Set()); setExpandedDetails(new Set(areas.flatMap(area => area.kpis.flatMap(kpi => [detailKey(area, kpi), ...kpi.activities.map(row => detailKey(area, kpi, row))])))); }}>Expand all</button><span /><button className="text-button" disabled={Boolean(query)} onClick={() => { setCollapsed(new Set(areas.map(area => area.key))); setExpandedDetails(new Set()); }}>Collapse all</button></div></div>
     {!areas.length ? <section className="panel"><Empty icon={FolderTree} title="Your plan structure will appear here" text="Choose a year and department with published activities to explore its KPAs and KPIs." /></section> : !visible.length ? <section className="panel"><Empty icon={Search} title="No matching responsibilities" text="Try another KPA, KPI or activity name." action={<button className="btn btn-secondary" onClick={() => setSearch('')}>Clear search</button>} /></section> : visible.map(area => {
       const closed = collapsed.has(area.key) && !query;
       const count = area.kpis.reduce((total, kpi) => total + kpi.activities.length, 0);
       return <section className="breakdown-area breakdown-compact" key={area.key}>
-        <button type="button" className="breakdown-area-heading" aria-expanded={!closed} aria-controls={panelId(area.key)} onClick={() => toggle(area.key)}>
-          <span className="breakdown-level-icon"><FolderTree size={22} /></span><span className="breakdown-area-title"><span className="breakdown-type kpa-type">KPA</span><h2>{area.kpa_title}</h2><span className="breakdown-area-meta"><span><Building2 size={12} />{departmentOf(area.department_id)?.name}</span><span>{area.kpis.length} KPIs · {count} activities{query ? ' shown' : ''}</span></span></span>
-          <Weight value={area.kpa_weight} label="of personal plan" tone="kpa" /><ChevronDown className={closed ? 'breakdown-chevron closed' : 'breakdown-chevron'} size={19} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button type="button" className="breakdown-area-heading" style={{ flex: 1 }} aria-expanded={!closed} aria-controls={panelId(area.key)} onClick={() => toggle(area.key)}>
+            <span className="breakdown-level-icon"><FolderTree size={22} /></span><span className="breakdown-area-title"><span className="breakdown-type kpa-type">KPA{area.kpa_category ? ` · ${area.kpa_category}` : ''}</span><h2>{area.kpa_title}</h2><span className="breakdown-area-meta"><span><Building2 size={12} />{departmentOf(area.department_id)?.name}</span><span>{area.kpis.length} KPIs · {count} activities{query ? ' shown' : ''}</span></span></span>
+            <Weight value={area.kpa_weight} label="of personal plan" tone="kpa" /><ChevronDown className={closed ? 'breakdown-chevron closed' : 'breakdown-chevron'} size={19} />
+          </button>
+          {onAssignKpa && <button type="button" className="btn btn-secondary btn-small" style={{ marginRight: 12, whiteSpace: 'nowrap' }} onClick={() => onAssignKpa({ ...area, personal_weight: area.kpa_weight })}>Assign KPA<ArrowRight size={14} /></button>}
+        </div>
         {!closed && <div className="breakdown-area-body" id={panelId(area.key)}>
           {area.kpis.map(kpi => {
             const key = detailKey(area, kpi), open = detailOpen(key);
@@ -64,7 +107,7 @@ export default function PlanBreakdown({ activities, departmentOf, assigneeOf, on
               </div>
               {open && <div className="plan-kpi-body" id={panelId(key)}>
                 <details className="plan-target-details"><summary>KPI target details <span>{pct(Number(area.kpa_weight) * Number(kpi.kpi_weight))} of personal plan</span></summary>
-                  <div className="breakdown-measure"><div><small>Target</small><strong>{kpi.target_value}{kpi.target_unit === 'percent' ? '%' : <span> {kpi.target_unit}</span>}</strong></div><div><small>Monitoring</small><strong>{kpi.frequency}</strong></div><div><small>Direction</small><strong>{kpi.direction === 'lower' ? 'Lower is better' : 'Higher is better'}</strong></div></div>
+                  <div className="breakdown-measure"><div><small>Target</small><strong>{kpi.target_value}{kpi.target_unit === 'percent' ? '%' : <span> {kpi.target_unit}</span>}</strong></div><div><small>Monitoring</small><strong>{kpi.frequency}</strong></div><div><small>Direction</small><strong>{kpi.direction === 'lower' ? 'Lower is better' : 'Higher is better'}</strong></div>{kpi.source_document && <div style={{ gridColumn: '1 / -1' }}><small>Source document for evaluation</small><strong style={{ whiteSpace: 'pre-line', fontWeight: 500 }}>{kpi.source_document}</strong></div>}</div>
                 </details>
                 <ol className="plan-activity-items" aria-label={`Activities for ${kpi.kpi_title}`}>{kpi.activities.map((row, index) => {
                   const rowKey = detailKey(area, kpi, row), rowOpen = detailOpen(rowKey);

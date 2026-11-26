@@ -106,7 +106,7 @@ export default function MonthlyKpiWorkspace({ session, embedded = false, notific
               <tbody>{visibleRows.map(row => {
                 const [label, tone] = statuses[row.status];
                 return <tr key={`${row.plan_id}:${row.kpi_code}`}>
-                  <td><strong>{row.title}</strong><small>{row.department} · {row.kpa}</small><small>{row.plan_code} · {row.kpi_code}</small></td>
+                  <td><strong>{row.title}</strong><small>{row.department} · {row.kpa}</small><small>{row.plan_code} · {row.kpi_code}</small>{row.source_document && <small style={{ whiteSpace: 'pre-line' }}>Source: {row.source_document}</small>}</td>
                   <td>{row.archived ? <Badge>Archived KPI</Badge> : <><strong>{row.reporter || 'Owner needs assignment'}</strong><small>{row.self_confirm ? 'HOF confirms the result' : row.reviewer ? `Reviewer: ${row.reviewer}` : 'Reviewer needs assignment'}</small></>}</td>
                   <td><strong>{format(row.target, row.unit)}</strong><small>{row.direction === 'lower' ? 'Lower is better' : 'Higher is better'}</small></td>
                   <td><strong>{format(row.actual, row.unit)}</strong></td>
@@ -133,6 +133,7 @@ function ResultModal({ row, kind, month, period, onClose, onSaved }) {
   const [actual, setActual] = useState(isCorrection ? row.actual ?? '' : '');
   const [evidence, setEvidence] = useState(isCorrection ? row.history[0]?.evidence ?? '' : '');
   const [url, setUrl] = useState(isCorrection ? row.history[0]?.evidence_url ?? '' : '');
+  const [files, setFiles] = useState([]);
   const [decision, setDecision] = useState('approved');
   const [note, setNote] = useState('');
   const [error, setError] = useState(null);
@@ -146,8 +147,19 @@ function ResultModal({ row, kind, month, period, onClose, onSaved }) {
     setBusy(true);
     setError(null);
     const fields = { ...context(row), month, attempt: row.attempt };
-    const body = kind === 'submit' ? { ...fields, actual_value: actual, evidence, evidence_url: url || null }
-      : { ...fields, decision, review_note: note || null };
+    let body;
+    if (kind === 'submit') {
+      if (files.length > 0) {
+        body = new FormData();
+        Object.entries({ ...fields, actual_value: actual, evidence }).forEach(([k, v]) => body.append(k, String(v)));
+        if (url) body.append('evidence_url', url);
+        files.forEach(file => body.append('attachments[]', file));
+      } else {
+        body = { ...fields, actual_value: actual, evidence, evidence_url: url || null };
+      }
+    } else {
+      body = { ...fields, decision, review_note: note || null };
+    }
     try {
       const response = await request(`/kpi-results/${kind}`, { method: 'POST', body });
       onSaved(response.message);
@@ -166,13 +178,17 @@ function ResultModal({ row, kind, month, period, onClose, onSaved }) {
           <ErrorBox error={error} />
           {kind === 'submit' && <>
             <p className="monthly-kpi-note">Published target for this result is <strong>{format(row.target, row.unit)}</strong>.</p>
+            {row.source_document && <p className="monthly-kpi-note" style={{ whiteSpace: 'pre-line' }}><strong>Source document for evaluation</strong><br />{row.source_document}</p>}
             {row.status === 'needs_correction' && <p className="monthly-kpi-note"><strong>Requested correction</strong><br />{row.history[0].review_note}</p>}
             <Field label={`Actual value (${row.unit})`} required><input required type="number" step="0.0001" min="-9999999999999" max="9999999999999" value={actual} onChange={event => setActual(event.target.value)} /></Field>
             <Field label="Evidence summary" required hint="Include the source and how you measured this result."><textarea required rows={4} maxLength={2000} value={evidence} onChange={event => setEvidence(event.target.value)} /></Field>
+            <Field label="Attach PDF or image proof (optional)" hint="PDF, JPG, PNG or WEBP · max 10 MB each · up to 5 files."><input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={event => setFiles(Array.from(event.target.files || []).slice(0, 5))} /></Field>
+            {files.length > 0 && <ul style={{ margin: '0 0 8px', paddingLeft: 18, fontSize: 12.5 }}>{files.map((file, idx) => <li key={`${file.name}-${idx}`}>{file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)</li>)}</ul>}
             <Field label="Evidence link (optional)"><input type="url" maxLength={1000} value={url} onChange={event => setUrl(event.target.value)} /></Field>
           </>}
           {kind === 'review' && <>
             <p className="monthly-kpi-note">Target <strong>{format(row.target, row.unit)}</strong> · Gap <strong>{gapText(row.gap, row.unit)}</strong></p>
+            {row.source_document && <p className="monthly-kpi-note" style={{ whiteSpace: 'pre-line' }}><strong>Source document for evaluation</strong><br />{row.source_document}</p>}
             <Submission item={row.history[0]} unit={row.unit} />
             <Field label="Decision" required><select value={decision} onChange={event => setDecision(event.target.value)}><option value="approved">Approve result</option><option value="needs_correction">Request correction</option></select></Field>
             <Field label="Review note" required={decision === 'needs_correction'}><textarea required={decision === 'needs_correction'} rows={3} maxLength={2000} value={note} onChange={event => setNote(event.target.value)} /></Field>
@@ -190,6 +206,7 @@ function Submission({ item, unit }) {
     <small>Submitted by {item.submitted_by}{item.created_at && ` · ${item.created_at.slice(0, 10)}`}</small>
     {item.evidence && <p>{item.evidence}</p>}
     {item.evidence_url && <a href={item.evidence_url} target="_blank" rel="noopener noreferrer">Open evidence link ↗</a>}
+    {Array.isArray(item.attachments) && item.attachments.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>{item.attachments.map(att => <a key={att.id} href={att.url} target="_blank" rel="noopener noreferrer">📎 {att.original_name}</a>)}</div>}
     {item.reviewed_by && <small>Reviewed by {item.reviewed_by}{item.reviewed_at && ` · ${item.reviewed_at.slice(0, 10)}`}</small>}
     {item.review_note && <p>{item.review_note}</p>}
   </div>;

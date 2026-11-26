@@ -71,6 +71,7 @@ test('buildScorecardHtml escapes user text and includes totals and dynamic signa
         target_value: 99.5,
         target_unit: 'percent',
         frequency: 'Monthly',
+        source_document: '1. Monthly Financial Statements\n2. UAT Document',
         confirmed_progress: 60,
         achieved_contribution_pct: 60,
         activities: [
@@ -99,5 +100,7 @@ test('buildScorecardHtml escapes user text and includes totals and dynamic signa
   assert.match(html, /60%/);
   assert.match(html, /W N A C PRIYASHANTHA FERNANDO/);
   assert.match(html, /G A S GAJADEERA/);
+  assert.match(html, /Monthly Financial Statements/);
+  assert.match(html, /Source Document for Evaluation/);
   assert.match(html, /Monitoring Frequency:/);
 });

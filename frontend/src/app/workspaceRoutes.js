@@ -1,9 +1,9 @@
 const pages = {
   admin: ['overview', 'people', 'departments', 'reporting', 'access', 'activity'],
-  planning: ['work', 'extra', 'overview', 'plans', 'history', 'allocations', 'results'],
-  md: ['extra', 'overview', 'departments', 'hofs', 'work'],
-  hof: ['extra', 'overview', 'breakdown', 'activities', 'own', 'delegated', 'team', 'reviews', 'personal', 'results'],
-  delivery: ['extra', 'overview', 'activities', 'kpis', 'tasks', 'reviews', 'team', 'personal', 'results'],
+  planning: ['work', 'extra', 'overview', 'plans', 'history', 'allocations', 'results', 'incidents'],
+  md: ['extra', 'overview', 'departments', 'hofs', 'work', 'incidents'],
+  hof: ['extra', 'overview', 'breakdown', 'activities', 'own', 'delegated', 'team', 'reviews', 'personal', 'results', 'incidents'],
+  delivery: ['extra', 'overview', 'activities', 'kpis', 'tasks', 'reviews', 'team', 'personal', 'results', 'incidents'],
 };
 
 export function workspacePath(workspace, page) {
@@ -53,4 +53,9 @@ export function resolveWorkspace(pathname, user) {
 export function extraWorkPath(user) {
   const workspace = user.system_role === 'md' ? 'md' : user.system_role === 'plan_editor' ? 'planning' : user.workspaces?.includes('hof') ? 'hof' : 'delivery';
   return workspacePath(workspace, 'extra');
+}
+
+export function incidentsPath(user) {
+  const workspace = user.system_role === 'md' ? 'md' : user.system_role === 'plan_editor' ? 'planning' : user.workspaces?.includes('hof') ? 'hof' : 'delivery';
+  return workspacePath(workspace, 'incidents');
 }

@@ -126,6 +126,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                     <th>Ref</th>
                     <th>KPI Measures (KRI)</th>
                     <th>Target ({data.year})</th>
+                    <th>Source Document for Evaluation</th>
                     <th>Key Activities</th>
                     <th>Freq</th>
                     <th>KPA %</th>
@@ -142,6 +143,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                       <td className="sc-center">{row.ref}</td>
                       <td className="sc-kpi"><strong>{row.kpi_title}</strong><small>{row.kpi_code} · {row.source_kind}</small></td>
                       <td className="sc-center sc-target">{formatTarget(row.target_value, row.target_unit)}</td>
+                      <td className="sc-doc">{row.source_document || '—'}</td>
                       <td className="sc-activities">
                         <ol>
                           {row.activities.map((act, actIndex) => <li key={act.id}>
@@ -162,7 +164,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                 </tbody>
                 <tfoot>
                   <tr className="sc-total-row">
-                    <td colSpan={7}>
+                    <td colSpan={8}>
                       TOTAL: {data.summary.total_kpas} KPAs · {data.summary.total_kpis} KPIs · {data.summary.total_items} Activities/Tasks ({data.summary.approved_items} Approved) · Reported {fmtPct(data.summary.overall_reported_pct)}
                     </td>
                     <td className="sc-center">{fmtPct(data.summary.total_weight_pct)}</td>

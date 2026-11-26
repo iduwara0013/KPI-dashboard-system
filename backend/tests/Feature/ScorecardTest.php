@@ -60,6 +60,7 @@ class ScorecardTest extends TestCase
                             'target_unit' => 'percent',
                             'frequency' => 'Monthly',
                             'direction' => 'higher',
+                            'source_document' => "1. Financial Statements\n2. Master Procurement Plan (MPP)",
                             'activities' => [
                                 ['code' => 'ACT-PR', 'title' => 'Prepare technical specifications', 'weight' => 0.5],
                                 ['code' => 'ACT-PROC', 'title' => 'Coordinate procurement and delivery', 'weight' => 0.5],
@@ -82,6 +83,7 @@ class ScorecardTest extends TestCase
                             'target_unit' => 'percent',
                             'frequency' => 'Monthly',
                             'direction' => 'higher',
+                            'source_document' => "1. Financial Statements\n2. Master Procurement Plan (MPP)",
                             'activities' => [
                                 ['code' => 'ACT-UPS', 'title' => 'Inspect rack equipment and UPS', 'weight' => 1.0],
                             ],
@@ -142,6 +144,7 @@ class ScorecardTest extends TestCase
         $this->assertEquals(2, $empRes['summary']['total_tasks']);
         $this->assertEquals(1, $empRes['summary']['approved_items']);
         $this->assertEquals('Internal Processes', $empRes['rows'][0]['balance_scorecard']);
+        $this->assertSame("1. Financial Statements\n2. Master Procurement Plan (MPP)", $empRes['rows'][0]['source_document']);
         $this->assertCount(2, $empRes['rows'][0]['activities']);
         $this->assertEquals(60.0, $empRes['rows'][0]['activities'][0]['within_kpi_pct']);
         $this->assertEquals(40.0, $empRes['rows'][0]['activities'][1]['within_kpi_pct']);

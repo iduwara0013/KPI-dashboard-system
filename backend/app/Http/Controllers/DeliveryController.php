@@ -182,27 +182,42 @@ class DeliveryController extends Controller
         $delegatedKpis = app(KpiAssignmentController::class)->forRecipient($user);
         $handoffTasks = collect($delegatedKpis)->filter(fn ($kpi) => $kpi['handoff_kind'] === 'handoff')
             ->flatMap(fn ($kpi) => array_map(fn ($row) => ['task_id' => $row['handoff_task_id'], 'link_key' => $kpi['link_key'], 'valid' => $kpi['valid']], $kpi['activities']))->keyBy('task_id');
+        $coAssignmentIds = DB::table('assignment_co_owners')->where('user_id', $user)->pluck('work_assignment_id')->all();
         $candidateIds = DB::table('delivery_tasks')->where('is_active', true)
             ->where(fn ($query) => $query->where('assignee_id', $user)->orWhere('reviewer_id', $user))->pluck('assignment_id');
-        $assignments = DB::table('work_assignments')->where(fn ($query) => $query->where('assignee_id', $user)->orWhereIn('id', $candidateIds))->get();
+        $assignments = DB::table('work_assignments')->where(fn ($query) => $query->where('assignee_id', $user)->orWhereIn('id', $candidateIds)->when($coAssignmentIds !== [], fn ($q) => $q->orWhereIn('id', $coAssignmentIds)))->get();
+        $allCoOwnersByAsgn = $assignments->isEmpty() ? collect() : DB::table('assignment_co_owners')
+            ->whereIn('work_assignment_id', $assignments->pluck('id'))
+            ->orderBy('id')
+            ->get()
+            ->groupBy('work_assignment_id');
         foreach ($assignments as $assignment) {
             $context = $this->context($assignment);
             $activity = $context['activity'];
             $tasks = $this->currentTasks($assignment);
             $ready = $this->allocationReady($assignment);
             $timeliness = app(TimelinessController::class)->forAssignment($assignment);
+            $asgnCoRows = $allCoOwnersByAsgn->get($assignment->id) ?? collect();
+            $parentCoOwnerIds = array_values(array_unique([
+                (int) $assignment->assignee_id,
+                ...$asgnCoRows->where('scope', 'assignment')->pluck('user_id')->map(fn ($id) => (int) $id)->all(),
+            ]));
             $parent = [
                 'id' => (int) $assignment->id, 'version' => (int) $assignment->version, 'generation' => (int) $assignment->delivery_generation,
                 'owner_id' => (int) $assignment->owner_id, 'manager_id' => (int) $assignment->assignee_id,
+                'co_owner_ids' => $parentCoOwnerIds,
                 'department_id' => (int) $assignment->department_id, 'activity' => $activity['activity'] ?? $assignment->activity_code,
                 'activity_code' => $assignment->activity_code, 'kpa_title' => $activity['kpa_title'] ?? '', 'kpi_title' => $activity['kpi_title'] ?? '',
+                'source_document' => $activity['source_document'] ?? null,
+                'execution_mode' => $activity['execution_mode'] ?? 'delivery',
+                'sla_hours' => $activity['sla_hours'] ?? null,
                 'plan_id' => (int) $assignment->plan_id, 'kpa_code' => $activity['kpa_code'] ?? null, 'kpi_code' => $activity['kpi_code'] ?? null,
                 'activity_weight' => $activity['activity_weight'] ?? 0,
                 'year' => $activity['year'] ?? null, 'personal_weight' => $activity['personal_weight'] ?? 0,
                 'due_date' => $assignment->due_date ? substr((string) $assignment->due_date, 0, 10) : null,
                 'timeliness' => $context['valid'] ? $timeliness['summary'] : null,
                 'instructions' => $assignment->instructions, 'valid' => $context['valid'], 'allocation_ready' => $ready,
-                'confirmed_progress' => $context['valid'] && $ready ? (float) $assignment->confirmed_progress : 0,
+                'confirmed_progress' => $context['valid'] && ($ready || ($activity['execution_mode'] ?? 'delivery') === 'operational') ? (float) $assignment->confirmed_progress : 0,
                 'reported_progress' => (float) $assignment->reported_progress,
                 'recipient_role' => app(HofWorkController::class)->recipientRole((int) $assignment->owner_id, (int) $assignment->assignee_id, (int) $assignment->department_id),
                 'ownership_mode' => $assignment->ownership_mode,
@@ -211,11 +226,17 @@ class DeliveryController extends Controller
             ];
             $allTasks = DB::table('delivery_tasks')->where('assignment_id', $assignment->id)
                 ->where('generation', $assignment->delivery_generation)->where('is_active', true)->orderBy('id')->get();
-            $serialized = $allTasks->map(function ($task) use ($assignment, $allTasks, $timeliness, $user): array {
+            $isOperationalAct = ($activity['execution_mode'] ?? 'delivery') === 'operational';
+            $serialized = $allTasks->map(function ($task) use ($assignment, $allTasks, $timeliness, $user, $asgnCoRows, $isOperationalAct): array {
                 $children = $allTasks->where('parent_task_id', $task->id)->values();
                 $selfConfirm = $this->selfConfirmable($task, $assignment);
+                $taskCoIds = array_values(array_unique([
+                    (int) $task->assignee_id,
+                    ...$asgnCoRows->filter(fn ($row) => $row->task_id !== null && (int) $row->task_id === (int) $task->id)->pluck('user_id')->map(fn ($id) => (int) $id)->all(),
+                ]));
 
                 return [...(array) $task, 'weight' => (float) $task->weight, 'reported_progress' => app(WorkChangeController::class)->effectiveProgress($task, 'reported_progress'),
+                    'co_owner_ids' => $taskCoIds,
                     'can_divide' => $this->canDivide($user, (int) $assignment->department_id),
                     'native_status' => $task->status, 'status' => app(WorkChangeController::class)->displayStatus($task),
                     'native_confirmed_progress' => (float) $task->confirmed_progress,
@@ -226,15 +247,17 @@ class DeliveryController extends Controller
                     'can_extend_deadline' => ! app(WorkChangeController::class)->fullyReplaced((int) $task->id) && $children->isEmpty() && $task->status !== 'approved' && (((int) $task->reviewer_id === $user && (int) $task->assignee_id !== $user) || $selfConfirm && (int) $task->assignee_id === $user),
                     'self_confirm' => $selfConfirm, 'reviewer_id' => $selfConfirm ? null : (int) $task->reviewer_id,
                     'children' => $children->map(fn ($child) => (object) [...(array) $child, 'confirmed_progress' => app(WorkChangeController::class)->effectiveProgress($child), 'timeliness' => $timeliness['tasks'][$child->id] ?? null]), 'has_children' => $children->isNotEmpty(),
-                    'breakdown_locked' => (float) $task->reported_progress > 0
+                    'breakdown_locked' => (! $isOperationalAct && (float) $task->reported_progress > 0)
                         || DB::table('task_submissions')->whereIn('task_id', $children->pluck('id')->push($task->id))->exists(),
                     'due_date' => $task->due_date ? substr((string) $task->due_date, 0, 10) : null,
                     'assignee_eligible' => $this->taskEligible($task, $assignment),
                 ];
             });
             $hasReports = DB::table('reporting_relationships')->where('manager_id', $user)->where('department_id', $assignment->department_id)->exists();
-            if ((int) $assignment->assignee_id === $user && ($this->membership($user, (int) $assignment->department_id, 'manager') || ($context['valid'] && $hasReports))) {
-                $locked = $allTasks->contains(fn ($task) => (float) $task->reported_progress > 0)
+            $isManagerCoOwner = (int) $assignment->assignee_id === $user
+                || $asgnCoRows->contains(fn ($row) => (int) $row->user_id === $user && $row->scope === 'assignment' && $row->recipient_role === 'manager');
+            if ($isManagerCoOwner && ($this->membership($user, (int) $assignment->department_id, 'manager') || ($context['valid'] && $hasReports))) {
+                $locked = (! $isOperationalAct && $allTasks->contains(fn ($task) => (float) $task->reported_progress > 0))
                     || DB::table('task_submissions')->whereIn('task_id', $allTasks->pluck('id'))->exists()
                     || DB::table('kpi_handoff_activities')->whereIn('task_id', $allTasks->pluck('id'))->exists()
                     || $allTasks->whereNotNull('parent_task_id')->isNotEmpty();
@@ -245,7 +268,8 @@ class DeliveryController extends Controller
                 continue;
             }
             foreach ($serialized as $task) {
-                if ((int) $task['assignee_id'] === $user && $task['assignee_eligible']) {
+                $isTaskOwner = (int) $task['assignee_id'] === $user || in_array($user, $task['co_owner_ids'] ?? [], true);
+                if ($isTaskOwner && $task['assignee_eligible']) {
                     $wholeActivity = $this->isIncomingActivity((object) $task, $assignment);
                     if ($handoffTasks->has($task['id']) || $wholeActivity) {
                         $link = $handoffTasks->get($task['id']) ?? ['link_key' => null, 'valid' => true];
@@ -283,14 +307,29 @@ class DeliveryController extends Controller
         })->join('users as u', 'u.id', '=', 'r.user_id')->join('departments as d', 'd.id', '=', 'r.department_id')
             ->where('r.manager_id', $user)->whereIn('m.responsibility', ['hof', 'manager', 'employee'])->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)
             ->orderBy('u.name')->get(['u.id', 'u.name', 'u.employee_number', 'u.designation', 'r.department_id', 'm.responsibility']);
-        $submissions = DB::table('task_submissions')->whereIn('task_id', array_unique($taskIds))->orderByDesc('id')->get()->map(function ($submission) {
+        $rawSubmissions = DB::table('task_submissions')->whereIn('task_id', array_unique($taskIds))->orderByDesc('id')->get();
+        $submissionAttachments = EvidenceAttachmentController::forItems('task_submission', $rawSubmissions->pluck('id')->map(fn ($id) => (int) $id)->all());
+        $submissions = $rawSubmissions->map(function ($submission) use ($submissionAttachments) {
             $submission->retain_timeliness = (bool) $submission->retain_timeliness;
+            $submission->approved_score = $submission->approved_score !== null ? (float) $submission->approved_score : null;
+            $submission->attachments = $submissionAttachments[(int) $submission->id] ?? [];
 
             return $submission;
         });
-        $peopleIds = collect($managed)->flatMap(fn ($parent) => collect($parent['tasks'])->pluck('assignee_id')->push($parent['owner_id']))
-            ->merge(collect($own)->pluck('reviewer_id'))->merge(collect($own)->pluck('manager_id'))
-            ->merge(collect($reviews)->pluck('assignee_id'))->unique();
+        $blockedByTask = $taskIds === [] ? collect() : DB::table('service_incidents as i')
+            ->join('departments as d', 'd.id', '=', 'i.responsible_department_id')
+            ->whereIn('i.blocked_task_id', array_unique($taskIds))
+            ->whereNotIn('i.status', ['disputed'])
+            ->orderByDesc('i.id')
+            ->get(['i.id', 'i.blocked_task_id', 'i.title', 'i.status', 'i.severity', 'd.name as responsible_department_name'])
+            ->groupBy('blocked_task_id');
+        foreach ($own as &$taskItem) {
+            $taskItem['blocked_incidents'] = ($blockedByTask->get($taskItem['id']) ?? collect())->values()->all();
+        }
+        unset($taskItem);
+        $peopleIds = collect($managed)->flatMap(fn ($parent) => collect($parent['tasks'])->flatMap(fn ($t) => [$t['assignee_id'], ...($t['co_owner_ids'] ?? [])])->merge($parent['co_owner_ids'] ?? [])->push($parent['owner_id']))
+            ->merge(collect($own)->flatMap(fn ($t) => [$t['reviewer_id'], $t['manager_id'], $t['assignee_id'], ...($t['co_owner_ids'] ?? [])]))
+            ->merge(collect($reviews)->flatMap(fn ($t) => [$t['assignee_id'], ...($t['co_owner_ids'] ?? [])]))->filter()->unique();
         $peopleIds = $peopleIds->merge(collect($delegatedKpis)->flatMap(fn ($kpi) => collect($kpi['activities'])->map(fn ($row) => $row['assignment']?->assignee_id)->push($kpi['delegation']->owner_id)))->filter()->unique();
         $peopleIds = $peopleIds->merge(collect($delegatedKpis)->pluck('forwarded_to_id'))->filter()->unique();
         $years = collect($managed)->pluck('year')->merge(collect($own)->pluck('parent.year'))
@@ -425,7 +464,12 @@ class DeliveryController extends Controller
                 }
             }
             DB::table('delivery_tasks')->where('assignment_id', $parent->id)->where('generation', $parent->delivery_generation)->where('parent_task_id', $parentTask)->whereNotIn('id', $seen)->update(['is_active' => false, 'updated_at' => now()]);
-            $this->rollup($parent);
+            $context = $this->context($parent);
+            if (($context['activity']['execution_mode'] ?? 'delivery') === 'operational') {
+                app(ServiceIncidentController::class)->syncOperationalAssignment((int) $parent->id);
+            } else {
+                $this->rollup($parent);
+            }
             $this->audit($request, 'tasks.allocated', 'Activity '.$parent->activity_code, ['parent_task_id' => $parentTask, 'tasks' => $data['tasks'], 'generation' => $parent->delivery_generation]);
         });
 
@@ -446,13 +490,149 @@ class DeliveryController extends Controller
         return [$task, $assignment];
     }
 
+    public function assignCoOwners(Request $request, int $assignment): JsonResponse
+    {
+        $data = $request->validate([
+            'version' => ['required', 'integer', 'min:1'],
+            'assignee_ids' => ['required', 'array', 'min:1', 'max:10'],
+            'assignee_ids.*' => ['integer'],
+            'parent_task_id' => ['nullable', 'integer', 'min:1'],
+            'due_date' => ['nullable', 'date_format:Y-m-d'],
+            'instructions' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $assignees = array_values(array_unique(array_map('intval', $data['assignee_ids'])));
+        DB::transaction(function () use ($request, $assignment, $data, $assignees): void {
+            [$parent] = $this->lockAssignment($assignment);
+            $parentTaskId = isset($data['parent_task_id']) ? (int) $data['parent_task_id'] : null;
+            $branch = $parentTaskId ? DB::table('delivery_tasks')->where('id', $parentTaskId)->lockForUpdate()->first() : null;
+            abort_unless(! $parentTaskId || ($branch && $this->taskEligible($branch, $parent)), 409, 'This task is no longer current.');
+            $user = (int) $request->user()->id;
+            $isManagerCoOwner = (int) ($branch?->assignee_id ?? $parent->assignee_id) === $user
+                || DB::table('assignment_co_owners')
+                    ->where('work_assignment_id', $assignment)
+                    ->where('scope', 'assignment')
+                    ->where('user_id', $user)
+                    ->where('recipient_role', 'manager')
+                    ->exists();
+            abort_unless(($isManagerCoOwner && $this->canDivide($user, (int) $parent->department_id)) || RequirePlanningAccess::canManageWork($request->user(), (int) $parent->plan_id, (int) $parent->department_id), 403, 'Only the responsible manager or co-owner can assign this activity.');
+            abort_unless((int) ($branch?->version ?? $parent->version) === (int) $data['version'], 409, 'This work changed. Refresh before saving.');
+
+            $actor = $user;
+            foreach ($assignees as $uid) {
+                if ($uid !== $actor && (! $this->activeMember($uid, (int) $parent->department_id) || ! $this->reports($uid, $actor, (int) $parent->department_id))) {
+                    throw ValidationException::withMessages(['assignee_ids' => 'Choose yourself or active people reporting directly to you in this department.']);
+                }
+            }
+
+            $context = $this->context($parent);
+            $isOperational = ($context['activity']['execution_mode'] ?? 'delivery') === 'operational';
+            $primaryAssignee = $assignees[0];
+            $existing = DB::table('delivery_tasks')
+                ->where('assignment_id', $parent->id)
+                ->where('generation', $parent->delivery_generation)
+                ->where('parent_task_id', $parentTaskId)
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->first();
+            $reviewerId = $primaryAssignee === $actor
+                ? ($branch?->reviewer_id ?? $parent->owner_id)
+                : $actor;
+            $title = mb_substr($branch?->title ?? ($context['activity']['activity'] ?? $parent->activity_code), 0, 500);
+
+            if ($existing) {
+                DB::table('delivery_tasks')->where('id', $existing->id)->update([
+                    'work_kind' => 'activity',
+                    'title' => $title,
+                    'assignee_id' => $primaryAssignee,
+                    'reviewer_id' => $reviewerId,
+                    'weight' => 1,
+                    'due_date' => $data['due_date'] ?? $existing->due_date,
+                    'instructions' => $data['instructions'] ?? $existing->instructions,
+                    'version' => $existing->version + 1,
+                    'updated_at' => now(),
+                ]);
+                $taskId = (int) $existing->id;
+            } else {
+                $taskId = DB::table('delivery_tasks')->insertGetId([
+                    'parent_task_id' => $parentTaskId,
+                    'assignment_id' => $parent->id,
+                    'generation' => $parent->delivery_generation,
+                    'manager_id' => $actor,
+                    'work_kind' => 'activity',
+                    'title' => $title,
+                    'assignee_id' => $primaryAssignee,
+                    'reviewer_id' => $reviewerId,
+                    'weight' => 1,
+                    'status' => $isOperational ? 'approved' : 'not_started',
+                    'reported_progress' => $isOperational ? 100 : 0,
+                    'confirmed_progress' => $isOperational ? 100 : 0,
+                    'due_date' => $data['due_date'] ?? $parent->due_date,
+                    'instructions' => $data['instructions'] ?? $parent->instructions,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            DB::table('assignment_co_owners')->where('work_assignment_id', $parent->id)->where('scope', 'task')->delete();
+            foreach ($assignees as $uid) {
+                DB::table('assignment_co_owners')->insert([
+                    'work_assignment_id' => $parent->id,
+                    'task_id' => $taskId,
+                    'scope' => 'task',
+                    'user_id' => $uid,
+                    'recipient_role' => $uid === $actor ? 'own' : 'employee',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                if ($uid !== $actor) {
+                    $sharedText = count($assignees) > 1 ? ' (shared with '.count($assignees).' co-owners)' : '';
+                    NotificationController::send($uid, 'task-coowner:'.$taskId.':'.$uid.':'.time(), 'assignment', 'Activity assigned'.$sharedText.': '.$title, ['workspace' => 'delivery', 'page' => 'tasks', 'search' => $title]);
+                }
+            }
+
+            if ($isOperational) {
+                app(ServiceIncidentController::class)->syncOperationalAssignment((int) $parent->id);
+            } else {
+                $this->rollup($parent);
+            }
+            $this->audit($request, 'tasks.co_owners_assigned', 'Activity '.$parent->activity_code, ['task_id' => $taskId, 'assignee_ids' => $assignees]);
+        });
+
+        return response()->json(['message' => count($assignees) > 1 ? 'Activity shared among '.count($assignees).' co-owners.' : 'Activity owner saved.']);
+    }
+
+    private function isTaskCoOwner(object $task, object $assignment, int $userId): bool
+    {
+        if ((int) $task->assignee_id === $userId) {
+            return true;
+        }
+
+        return DB::table('assignment_co_owners')
+            ->where('work_assignment_id', $assignment->id)
+            ->where('user_id', $userId)
+            ->where('task_id', $task->id)
+            ->exists();
+    }
+
+    private function taskCoOwnerIds(object $task, object $assignment): array
+    {
+        $ids = DB::table('assignment_co_owners')
+            ->where('work_assignment_id', $assignment->id)
+            ->where('task_id', $task->id)
+            ->pluck('user_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return array_values(array_unique([(int) $task->assignee_id, ...$ids]));
+    }
+
     public function progress(Request $request, int $task): JsonResponse
     {
         $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'reported_progress' => ['required', 'numeric', 'between:0,100'], 'progress_note' => ['required', 'string', 'max:2000']]);
         DB::transaction(function () use ($request, $data, $task): void {
             [$record, $assignment] = $this->lockTask($task);
             abort_if(DB::table('delivery_tasks')->where('parent_task_id', $task)->where('is_active', true)->exists(), 409, 'Progress for divided work is calculated from its child tasks.');
-            abort_unless((int) $record->assignee_id === $request->user()->id, 403, 'You can update only your own tasks.');
+            abort_unless($this->isTaskCoOwner($record, $assignment, (int) $request->user()->id), 403, 'You can update only your own tasks.');
             $this->requirePersonalTask($record, $assignment);
             abort_unless((int) $record->version === (int) $data['version'], 409, 'This task changed. Refresh before saving.');
             abort_if(in_array($record->status, ['submitted', 'approved'], true), 409, 'Submitted or approved work cannot be edited.');
@@ -466,11 +646,12 @@ class DeliveryController extends Controller
 
     public function submit(Request $request, int $task): JsonResponse
     {
+        EvidenceAttachmentController::validateRequest($request);
         $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'evidence' => ['required', 'string', 'max:5000'], 'evidence_url' => ['nullable', 'url:http,https', 'max:2000']]);
         $selfConfirmed = DB::transaction(function () use ($request, $data, $task): bool {
             [$record, $assignment] = $this->lockTask($task);
             abort_if(DB::table('delivery_tasks')->where('parent_task_id', $task)->where('is_active', true)->exists(), 409, 'Complete the child tasks to finish this work.');
-            abort_unless((int) $record->assignee_id === $request->user()->id, 403, 'You can submit only your own tasks.');
+            abort_unless($this->isTaskCoOwner($record, $assignment, (int) $request->user()->id), 403, 'You can submit only your own tasks.');
             $this->requirePersonalTask($record, $assignment);
             abort_unless((int) $record->version === (int) $data['version'], 409, 'This task changed. Refresh before submitting.');
             $selfConfirm = $this->selfConfirmable($record, $assignment);
@@ -486,9 +667,11 @@ class DeliveryController extends Controller
                 'evidence_url' => $data['evidence_url'] ?? null, 'submitted_at' => now(),
                 'timeliness_submitted_at' => $basis, 'timeliness_due_date' => app(TimelinessController::class)->effectiveDue($record, $assignment),
                 'decision' => $selfConfirm ? 'approved' : 'pending',
+                'approved_score' => $selfConfirm ? 100.0 : null,
                 'reviewed_by' => null, 'reviewed_at' => $selfConfirm ? now() : null,
                 'review_note' => $selfConfirm ? 'Completion confirmed by the HOF.' : null,
             ]);
+            EvidenceAttachmentController::storeFiles($request, 'task_submission', $submissionId);
             DB::table('delivery_tasks')->where('id', $task)->update([
                 'status' => $selfConfirm ? 'approved' : 'submitted', 'reported_progress' => 100,
                 'confirmed_progress' => $selfConfirm ? 100 : 0,
@@ -508,8 +691,20 @@ class DeliveryController extends Controller
 
     public function review(Request $request, int $submission): JsonResponse
     {
-        $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'decision' => ['required', Rule::in(['approved', 'needs_changes'])], 'review_note' => ['required_if:decision,needs_changes', 'nullable', 'string', 'max:2000'], 'correction_type' => ['sometimes', Rule::in(['incomplete', 'clarification'])]]);
-        DB::transaction(function () use ($request, $data, $submission): void {
+        $data = $request->validate([
+            'version' => ['required', 'integer', 'min:1'],
+            'decision' => ['required', Rule::in(['approved', 'needs_changes'])],
+            'approved_score' => ['nullable', 'numeric', 'between:0,100'],
+            'review_note' => ['required_if:decision,needs_changes', 'nullable', 'string', 'max:2000'],
+            'correction_type' => ['sometimes', Rule::in(['incomplete', 'clarification'])],
+        ]);
+        $approvedScore = $data['decision'] === 'approved'
+            ? (isset($data['approved_score']) ? round((float) $data['approved_score'], 2) : 100.0)
+            : null;
+        if ($data['decision'] === 'approved' && $approvedScore < 100.0 && trim((string) ($data['review_note'] ?? '')) === '') {
+            throw ValidationException::withMessages(['review_note' => 'Provide a supervisor reason when approving below 100%.']);
+        }
+        DB::transaction(function () use ($request, $data, $submission, $approvedScore): void {
             $reference = DB::table('task_submissions')->find($submission);
             abort_unless($reference, 404);
             [$task, $assignment] = $this->lockTask((int) $reference->task_id);
@@ -517,11 +712,30 @@ class DeliveryController extends Controller
             abort_unless((int) $task->reviewer_id === $request->user()->id && (int) $task->assignee_id !== $request->user()->id, 403, 'Only the designated reviewer can review this work. Self-approval is not allowed.');
             $latest = DB::table('task_submissions')->where('task_id', $task->id)->orderByDesc('id')->first();
             abort_unless((int) $task->version === (int) $data['version'] && $task->status === 'submitted' && (int) $latest->id === $submission && $latest->decision === 'pending', 409, 'This submission has changed or has already been reviewed.');
-            DB::table('task_submissions')->where('id', $submission)->update(['decision' => $data['decision'], 'retain_timeliness' => $data['decision'] === 'needs_changes' && ($data['correction_type'] ?? 'incomplete') === 'clarification', 'reviewed_by' => $request->user()->id, 'review_note' => $data['review_note'] ?? null, 'reviewed_at' => now()]);
-            DB::table('delivery_tasks')->where('id', $task->id)->update(['status' => $data['decision'], 'confirmed_progress' => $data['decision'] === 'approved' ? 100 : 0, 'version' => $task->version + 1, 'updated_at' => now()]);
+            DB::table('task_submissions')->where('id', $submission)->update([
+                'decision' => $data['decision'],
+                'approved_score' => $approvedScore,
+                'retain_timeliness' => $data['decision'] === 'needs_changes' && ($data['correction_type'] ?? 'incomplete') === 'clarification',
+                'reviewed_by' => $request->user()->id,
+                'review_note' => $data['review_note'] ?? null,
+                'reviewed_at' => now(),
+            ]);
+            DB::table('delivery_tasks')->where('id', $task->id)->update([
+                'status' => $data['decision'],
+                'confirmed_progress' => $data['decision'] === 'approved' ? $approvedScore : 0,
+                'version' => $task->version + 1,
+                'updated_at' => now(),
+            ]);
             $this->rollup($assignment);
-            $this->audit($request, 'task.reviewed', 'Task '.$task->id, ['submission_id' => $submission, ...$data]);
-            NotificationController::send((int) $task->assignee_id, 'reviewed:'.$submission, $data['decision'], ($data['decision'] === 'approved' ? 'Work approved: ' : 'Changes requested: ').$task->title, ['workspace' => 'delivery', 'page' => 'tasks', 'search' => $task->title]);
+            $this->audit($request, 'task.reviewed', 'Task '.$task->id, ['submission_id' => $submission, 'approved_score' => $approvedScore, ...$data]);
+            $notePrefix = $data['decision'] === 'approved'
+                ? ($approvedScore < 100.0 ? 'Work approved at '.$approvedScore.'%: ' : 'Work approved: ')
+                : 'Changes requested: ';
+            foreach ($this->taskCoOwnerIds($task, $assignment) as $recipientId) {
+                if ($recipientId !== (int) $request->user()->id) {
+                    NotificationController::send($recipientId, 'reviewed:'.$submission.':'.$recipientId, $data['decision'], $notePrefix.$task->title, ['workspace' => 'delivery', 'page' => 'tasks', 'search' => $task->title]);
+                }
+            }
         });
 
         return response()->json(['message' => 'Review decision saved.']);
@@ -572,6 +786,22 @@ class DeliveryController extends Controller
         }
         $tasks = $this->currentTasks($assignment);
         $ready = $tasks->isNotEmpty() && abs($tasks->sum('weight') - 1) < 0.00005;
+        $context = $this->context($assignment);
+        $isOperational = ($context['activity']['execution_mode'] ?? 'delivery') === 'operational';
+        if ($isOperational && $tasks->isEmpty()) {
+            $deductions = (float) DB::table('service_incidents')
+                ->where('work_assignment_id', $assignment->id)
+                ->where('status', 'closed')
+                ->sum('deduction_pct');
+            $baseline = max(0.0, round(100.0 - $deductions, 2));
+            DB::table('work_assignments')->where('id', $assignment->id)->update([
+                'reported_progress' => $baseline,
+                'confirmed_progress' => $baseline,
+                'version' => $assignment->version + 1, 'updated_at' => now(),
+            ]);
+
+            return;
+        }
         DB::table('work_assignments')->where('id', $assignment->id)->update([
             'reported_progress' => $ready ? round($tasks->sum(fn ($task) => (float) $task->weight * app(WorkChangeController::class)->effectiveProgress($task, 'reported_progress')), 2) : 0,
             'confirmed_progress' => $ready ? round($tasks->sum(fn ($task) => (float) $task->weight * app(WorkChangeController::class)->effectiveProgress($task)), 2) : 0,

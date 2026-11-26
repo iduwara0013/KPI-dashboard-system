@@ -75,7 +75,14 @@ class PersonalAllocationController extends Controller
             $sources[] = $this->source($kpi['allocation_key'] ?? 'kpi:'.$kpi['delegation']->id.':'.$kpi['delegation']->generation, 'Linked KPA · delegated KPI', $kpi['kpi_title'], $kpi['department_id'], $kpi['valid'], $kpi['source_signature'], $kpi['confirmed_progress'], $kpi['timeliness'] ?? []);
             $sources[array_key_last($sources)]['contribution_weight'] = $kpi['personal_weight'];
         }
-        foreach (DB::table('work_assignments')->where('assignee_id', $owner)->where('recipient_role', 'manager')->get() as $assignment) {
+        $coManagerAsgnIds = DB::table('assignment_co_owners')
+            ->where('user_id', $owner)->where('scope', 'assignment')->where('recipient_role', 'manager')
+            ->pluck('work_assignment_id')->all();
+        $managerAssignments = DB::table('work_assignments')
+            ->where(fn ($query) => $query->where(fn ($q) => $q->where('assignee_id', $owner)->where('recipient_role', 'manager'))
+                ->when($coManagerAsgnIds !== [], fn ($q) => $q->orWhereIn('id', $coManagerAsgnIds)))
+            ->get();
+        foreach ($managerAssignments as $assignment) {
             $context = app(DeliveryController::class)->context($assignment);
             $row = $context['activity'];
             if (! $row || $row['year'] !== $year || in_array($row['plan_id'].':'.$row['kpi_code'], $covered, true)) {
@@ -84,9 +91,13 @@ class PersonalAllocationController extends Controller
             $sources[] = $this->source('assignment:'.$assignment->id.':'.$assignment->delivery_generation, 'Assigned activity', $row['activity'], $row['department_id'], $context['valid'], $row['source_signature'], $context['valid'] ? (float) $assignment->confirmed_progress : 0, app(TimelinessController::class)->forAssignment($assignment)['summary']);
             $sources[array_key_last($sources)]['contribution_weight'] = $row['personal_weight'];
         }
-        foreach (DB::table('delivery_tasks')->where('assignee_id', $owner)->where('is_active', true)->get() as $task) {
+        $coTaskIds = DB::table('assignment_co_owners')->where('user_id', $owner)->whereNotNull('task_id')->pluck('task_id')->all();
+        $ownerTasks = DB::table('delivery_tasks')->where('is_active', true)
+            ->where(fn ($query) => $query->where('assignee_id', $owner)->when($coTaskIds !== [], fn ($q) => $q->orWhereIn('id', $coTaskIds)))
+            ->get();
+        foreach ($ownerTasks as $task) {
             $assignment = DB::table('work_assignments')->find($task->assignment_id);
-            if (! $assignment || (int) $task->generation !== (int) $assignment->delivery_generation || (int) $assignment->owner_id === $owner || ((int) $assignment->assignee_id === $owner && $assignment->recipient_role === 'manager')) {
+            if (! $assignment || (int) $task->generation !== (int) $assignment->delivery_generation || (int) $assignment->owner_id === $owner || (((int) $assignment->assignee_id === $owner && $assignment->recipient_role === 'manager') || in_array((int) $assignment->id, $coManagerAsgnIds, true))) {
                 continue;
             }
             $context = app(DeliveryController::class)->context($assignment);

@@ -70,6 +70,7 @@ class ScorecardController extends Controller
                     'target_unit' => $entry['target_unit'] ?? ($kpiMeta['target_unit'] ?? null),
                     'frequency' => $entry['frequency'] ?? ($kpiMeta['frequency'] ?? null),
                     'direction' => $entry['direction'] ?? ($kpiMeta['direction'] ?? null),
+                    'source_document' => $entry['source_document'] ?? ($kpiMeta['source_document'] ?? null),
                     'raw_weight' => 0.0,
                     'confirmed_weighted' => 0.0,
                     'reported_weighted' => 0.0,
@@ -96,6 +97,8 @@ class ScorecardController extends Controller
                 'reported_progress' => round($reported, 2),
                 'status' => $entry['status'],
                 'due_date' => $entry['due_date'],
+                'execution_mode' => $entry['execution_mode'] ?? 'delivery',
+                'sla_hours' => $entry['sla_hours'] ?? null,
                 'work_points' => $entry['work_points'],
                 'children' => $entry['children'] ?? [],
             ];
@@ -168,6 +171,8 @@ class ScorecardController extends Controller
                         'reported_progress' => $act['reported_progress'],
                         'status' => $act['status'],
                         'due_date' => $act['due_date'],
+                        'execution_mode' => $act['execution_mode'] ?? 'delivery',
+                        'sla_hours' => $act['sla_hours'] ?? null,
                         'work_points' => $act['work_points'],
                         'children' => $act['children'],
                     ];
@@ -192,6 +197,7 @@ class ScorecardController extends Controller
                     'target_unit' => $kpi['target_unit'],
                     'frequency' => $kpi['frequency'],
                     'direction' => $kpi['direction'],
+                    'source_document' => $kpi['source_document'],
                     'confirmed_progress' => $kpiConfirmedPct,
                     'reported_progress' => $kpiReportedPct,
                     'achieved_contribution_pct' => $kpiAchievedContribution,
@@ -344,19 +350,29 @@ class ScorecardController extends Controller
                     'target_unit' => $kpi['target_unit'] ?? null,
                     'frequency' => $kpi['frequency'] ?? null,
                     'direction' => $kpi['direction'] ?? null,
+                    'source_document' => $kpi['source_document'] ?? null,
                     'contribution_weight' => (float) ($act['personal_weight'] ?? ($kpi['personal_weight'] * ($act['activity_weight'] ?? 0))),
                     'confirmed_progress' => $confirmed,
                     'reported_progress' => $reported,
                     'status' => $confirmed >= 100 ? 'approved' : ($reported > 0 ? 'in_progress' : 'assigned'),
                     'due_date' => $assignment?->due_date ?: ($act['due_date'] ?? null),
+                    'execution_mode' => $act['execution_mode'] ?? 'delivery',
+                    'sla_hours' => $act['sla_hours'] ?? null,
                     'work_points' => null,
                     'children' => $children,
                 ]);
             }
         }
 
-        // 2. Manager-assigned individual activities
-        foreach (DB::table('work_assignments')->where('assignee_id', $owner)->where('recipient_role', 'manager')->get() as $assignment) {
+        // 2. Manager-assigned individual activities (including shared co-owned activities)
+        $coManagerAsgnIds = DB::table('assignment_co_owners')
+            ->where('user_id', $owner)->where('scope', 'assignment')->where('recipient_role', 'manager')
+            ->pluck('work_assignment_id')->all();
+        $managerAssignments = DB::table('work_assignments')
+            ->where(fn ($query) => $query->where(fn ($q) => $q->where('assignee_id', $owner)->where('recipient_role', 'manager'))
+                ->when($coManagerAsgnIds !== [], fn ($q) => $q->orWhereIn('id', $coManagerAsgnIds)))
+            ->get();
+        foreach ($managerAssignments as $assignment) {
             $context = $delivery->context($assignment);
             $row = $context['activity'];
             if (! $row || (int) $row['year'] !== $year || in_array($row['plan_id'].':'.$row['kpi_code'], $coveredKpis, true)) {
@@ -383,20 +399,27 @@ class ScorecardController extends Controller
                 'target_unit' => $row['target_unit'] ?? null,
                 'frequency' => $row['frequency'] ?? null,
                 'direction' => $row['direction'] ?? null,
+                'source_document' => $row['source_document'] ?? null,
                 'contribution_weight' => (float) $row['personal_weight'],
                 'confirmed_progress' => $confirmed,
                 'reported_progress' => $reported,
                 'status' => $confirmed >= 100 ? 'approved' : ($reported > 0 ? 'in_progress' : 'assigned'),
                 'due_date' => $assignment->due_date ?: ($row['due_date'] ?? null),
+                'execution_mode' => $row['execution_mode'] ?? 'delivery',
+                'sla_hours' => $row['sla_hours'] ?? null,
                 'work_points' => null,
                 'children' => $this->childTasksForAssignment((int) $assignment->id, (int) $assignment->delivery_generation),
             ]);
         }
 
-        // 3. Employee / Direct / Sub-manager Delivery Tasks
-        foreach (DB::table('delivery_tasks')->where('assignee_id', $owner)->where('is_active', true)->orderBy('id')->get() as $task) {
+        // 3. Employee / Direct / Sub-manager Delivery Tasks (including shared co-owned tasks)
+        $coTaskIds = DB::table('assignment_co_owners')->where('user_id', $owner)->whereNotNull('task_id')->pluck('task_id')->all();
+        $ownerTasks = DB::table('delivery_tasks')->where('is_active', true)
+            ->where(fn ($query) => $query->where('assignee_id', $owner)->when($coTaskIds !== [], fn ($q) => $q->orWhereIn('id', $coTaskIds)))
+            ->orderBy('id')->get();
+        foreach ($ownerTasks as $task) {
             $assignment = DB::table('work_assignments')->find($task->assignment_id);
-            if (! $assignment || (int) $task->generation !== (int) $assignment->delivery_generation || (int) $assignment->owner_id === $owner || ((int) $assignment->assignee_id === $owner && $assignment->recipient_role === 'manager')) {
+            if (! $assignment || (int) $task->generation !== (int) $assignment->delivery_generation || (int) $assignment->owner_id === $owner || (((int) $assignment->assignee_id === $owner && $assignment->recipient_role === 'manager') || in_array((int) $assignment->id, $coManagerAsgnIds, true))) {
                 continue;
             }
             $context = $delivery->context($assignment);
@@ -445,11 +468,14 @@ class ScorecardController extends Controller
                 'target_unit' => $row['target_unit'] ?? null,
                 'frequency' => $row['frequency'] ?? null,
                 'direction' => $row['direction'] ?? null,
+                'source_document' => $row['source_document'] ?? null,
                 'contribution_weight' => (float) $row['personal_weight'] * $contribution,
                 'confirmed_progress' => $confirmed,
                 'reported_progress' => $reported,
                 'status' => $workChange->displayStatus($task),
                 'due_date' => $task->due_date ?: ($assignment->due_date ?: ($row['due_date'] ?? null)),
+                'execution_mode' => $row['execution_mode'] ?? 'delivery',
+                'sla_hours' => $row['sla_hours'] ?? null,
                 'work_points' => $task->work_points !== null ? (float) $task->work_points : null,
                 'children' => $children,
             ]);
@@ -482,11 +508,14 @@ class ScorecardController extends Controller
                     'target_unit' => $row['target_unit'] ?? null,
                     'frequency' => $row['frequency'] ?? null,
                     'direction' => $row['direction'] ?? null,
+                    'source_document' => $row['source_document'] ?? null,
                     'contribution_weight' => (float) $row['personal_weight'],
                     'confirmed_progress' => $confirmed,
                     'reported_progress' => $reported,
                     'status' => ! $assignment ? 'unassigned' : ($confirmed >= 100 ? 'approved' : ($reported > 0 ? 'in_progress' : 'assigned')),
                     'due_date' => $assignment?->due_date ?: ($row['due_date'] ?? null),
+                    'execution_mode' => $row['execution_mode'] ?? 'delivery',
+                    'sla_hours' => $row['sla_hours'] ?? null,
                     'work_points' => null,
                     'children' => $children,
                 ]);
@@ -564,6 +593,7 @@ class ScorecardController extends Controller
                         'target_unit' => $kpi['target_unit'] ?? null,
                         'frequency' => $kpi['frequency'] ?? null,
                         'direction' => $kpi['direction'] ?? null,
+                        'source_document' => $kpi['source_document'] ?? null,
                     ];
                 }
             }

@@ -1,4 +1,4 @@
-import { ArrowUpRight, CheckCircle2, ClipboardList, Clock3, FileText, Link2, RotateCcw, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, ClipboardList, Clock3, FileText, Link2, Paperclip, RotateCcw, ShieldCheck } from 'lucide-react';
 import { Avatar, Empty } from '../../components/ui.jsx';
 import { dateLabel, statuses } from './deliveryFormat.js';
 import './submission-history.css';
@@ -39,7 +39,7 @@ export default function SubmissionHistory({ rows, person, compact = false }) {
           return <li key={row.id} className={`history-entry history-${row.decision}`}>
             {!compact && <span className="history-timeline-node"><Icon size={16} aria-hidden="true" /></span>}
             <article className="history-card" aria-label={`Submission ${row.id}`}>
-              <header className="history-card-header"><div><h3>Submission #{row.id}</h3>{!compact && index === 0 && <span className="history-latest">Latest</span>}</div><span className="history-status"><Icon size={13} aria-hidden="true" />{label}</span></header>
+              <header className="history-card-header"><div><h3>Submission #{row.id}</h3>{!compact && index === 0 && <span className="history-latest">Latest</span>}</div><span className="history-status"><Icon size={13} aria-hidden="true" />{row.decision === 'approved' && row.approved_score !== null && row.approved_score !== undefined && Number(row.approved_score) < 100 ? `Approved (${Number(row.approved_score)}%)` : label}</span></header>
               <div className="history-submitter">
                 {row.submitted_by && <><Avatar name={person(row.submitted_by)} small /><strong>{person(row.submitted_by)}</strong><span className="history-meta-dot" /></>}
                 <span><Clock3 size={12} aria-hidden="true" />Submitted {dateLabel(row.submitted_at)}</span>
@@ -48,6 +48,7 @@ export default function SubmissionHistory({ rows, person, compact = false }) {
               {row.decision === 'needs_changes' && <div className="history-submitter"><span>{row.retain_timeliness ? 'Clarification: original timing date retained' : 'Incomplete work: timing uses the next submission'}</span></div>}
               <section className="history-evidence"><h4><FileText size={14} aria-hidden="true" />Work delivered</h4><p>{row.evidence}</p></section>
               {link && <a className="history-evidence-link" href={link.href} target="_blank" rel="noopener noreferrer"><span className="history-link-icon"><Link2 size={17} aria-hidden="true" /></span><span><strong>Open supporting evidence</strong><small>{link.hostname}</small></span><ArrowUpRight size={17} aria-hidden="true" /><span className="history-screen-reader"> (opens in a new tab)</span></a>}
+              {Array.isArray(row.attachments) && row.attachments.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>{row.attachments.map(att => <a key={att.id} className="history-evidence-link" href={att.url} target="_blank" rel="noopener noreferrer"><span className="history-link-icon"><Paperclip size={16} aria-hidden="true" /></span><span><strong>{att.original_name}</strong><small>{Math.max(1, Math.round((att.size_bytes || 0) / 1024))} KB</small></span><ArrowUpRight size={16} aria-hidden="true" /></a>)}</div>}
               {row.reviewed_by || row.review_note || row.decision === 'approved' ? <div className="history-review">
                 <span className="history-review-symbol"><ShieldCheck size={17} aria-hidden="true" /></span>
                 <div className="history-review-copy"><div className="history-review-heading"><strong>{row.reviewed_by ? person(row.reviewed_by) : row.decision === 'approved' ? 'Completion confirmed' : 'Review note'}</strong><span>{row.reviewed_at ? dateLabel(row.reviewed_at) : ''}</span></div><small>{row.reviewed_by ? 'Reviewer decision' : 'Recorded confirmation'}</small><p>{row.review_note || (row.decision === 'approved' ? 'Approved without an additional comment.' : 'No review comment recorded.')}</p></div>

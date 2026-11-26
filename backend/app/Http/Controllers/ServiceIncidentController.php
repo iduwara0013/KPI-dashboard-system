@@ -1,0 +1,602 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Middleware\RequirePlanningAccess;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class ServiceIncidentController extends Controller
+{
+    public function workspace(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_active, 403);
+
+        $departments = DB::table('departments')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']);
+        $deptNames = $departments->pluck('name', 'id');
+        $people = DB::table('users')->get(['id', 'name', 'employee_number', 'designation'])->keyBy('id');
+
+        $userDepts = DB::table('department_memberships')->where('user_id', $user->id)->get();
+        $userDeptIds = $userDepts->pluck('department_id')->map(fn ($id) => (int) $id)->all();
+        $hofDeptIds = $userDepts->where('responsibility', 'hof')->pluck('department_id')->map(fn ($id) => (int) $id)->all();
+        $editorDeptIds = $user->system_role === 'plan_editor' ? RequirePlanningAccess::departmentIds($user)->all() : [];
+
+        // All active assignments for operational/service reporting and supervisor deductions
+        $assignments = [];
+        $assignmentMap = [];
+        $allTasksByAsgn = DB::table('delivery_tasks')->where('is_active', true)->orderByDesc('id')->get()->groupBy('assignment_id');
+        foreach (DB::table('performance_plans')->whereNotNull('published_revision')->orderByDesc('year')->get() as $plan) {
+            $planAssignments = DB::table('work_assignments')->where('plan_id', $plan->id)->get()->keyBy('activity_code');
+            foreach (app(HofWorkController::class)->activities($plan) as $act) {
+                $asgn = $planAssignments->get($act['activity_code']);
+                if (! $asgn) {
+                    continue;
+                }
+                $asgnTasks = ($allTasksByAsgn->get($asgn->id) ?? collect())->where('generation', $asgn->delivery_generation);
+                $leafTask = $asgnTasks->first();
+                $effectiveAssigneeId = (int) ($leafTask?->assignee_id ?? $asgn->assignee_id);
+                $assignee = $people->get($effectiveAssigneeId) ?? $people->get($asgn->assignee_id);
+                $item = [
+                    'id' => (int) $asgn->id,
+                    'plan_id' => (int) $plan->id,
+                    'year' => (int) $plan->year,
+                    'department_id' => (int) $act['department_id'],
+                    'department_name' => (string) ($deptNames[$act['department_id']] ?? 'Department'),
+                    'kpa_title' => $act['kpa_title'],
+                    'kpi_title' => $act['kpi_title'],
+                    'activity' => $act['activity'],
+                    'execution_mode' => $act['execution_mode'] ?? 'delivery',
+                    'sla_hours' => $act['sla_hours'] ?? null,
+                    'owner_id' => (int) $asgn->owner_id,
+                    'assignee_id' => $effectiveAssigneeId,
+                    'assignee_name' => $assignee?->name ?? 'Assigned owner',
+                    'assignee_epf' => $assignee?->employee_number ?? '',
+                    'confirmed_progress' => round((float) $asgn->confirmed_progress, 2),
+                    'can_supervise' => $this->canSuperviseAssignment((int) $user->id, $asgn, $hofDeptIds),
+                ];
+                $assignments[] = $item;
+                $assignmentMap[(int) $asgn->id] = $item;
+            }
+        }
+
+        // Open tasks belonging to current user (to optionally link a blocked task)
+        $myTasks = DB::table('delivery_tasks as t')
+            ->join('work_assignments as a', 'a.id', '=', 't.assignment_id')
+            ->where('t.assignee_id', $user->id)
+            ->where('t.is_active', true)
+            ->whereColumn('t.generation', 'a.delivery_generation')
+            ->whereNotIn('t.status', ['approved'])
+            ->orderByDesc('t.id')
+            ->get(['t.id', 't.title', 'a.department_id', 't.due_date']);
+
+        $allIncidents = DB::table('service_incidents')->orderByDesc('id')->get();
+        $visible = $allIncidents->filter(function ($row) use ($user, $userDeptIds, $editorDeptIds): bool {
+            if (in_array($user->system_role, ['super_admin', 'md'], true)) {
+                return true;
+            }
+            if ($user->system_role === 'plan_editor') {
+                return in_array((int) $row->affected_department_id, $editorDeptIds, true)
+                    || in_array((int) $row->responsible_department_id, $editorDeptIds, true);
+            }
+
+            return (int) $row->reported_by === (int) $user->id
+                || (int) $row->responsible_user_id === (int) $user->id
+                || in_array((int) $row->affected_department_id, $userDeptIds, true)
+                || in_array((int) $row->responsible_department_id, $userDeptIds, true);
+        })->values();
+
+        $attachments = EvidenceAttachmentController::forItems('service_incident', $visible->pluck('id')->map(fn ($id) => (int) $id)->all());
+
+        $incidents = $visible->map(function ($row) use ($user, $deptNames, $people, $assignmentMap, $attachments, $hofDeptIds, $userDeptIds): array {
+            $asgn = $row->work_assignment_id ? ($assignmentMap[(int) $row->work_assignment_id] ?? null) : null;
+            $startedAt = $row->started_at ? strtotime((string) $row->started_at) : null;
+            $endAt = $row->resolved_at ? strtotime((string) $row->resolved_at) : time();
+            $downtimeHours = $startedAt && $endAt && $endAt >= $startedAt ? round(($endAt - $startedAt) / 3600, 2) : 0;
+            $slaHours = $asgn['sla_hours'] ?? null;
+            $slaBreached = $slaHours !== null && $downtimeHours > $slaHours;
+            $inResponsibleDept = in_array((int) $row->responsible_department_id, $userDeptIds, true);
+            $canDeduct = $user->system_role === 'member' && $this->canSupervise(
+                (int) $user->id,
+                (int) ($row->responsible_user_id ?? ($asgn['assignee_id'] ?? 0)),
+                (int) $row->responsible_department_id,
+                $hofDeptIds
+            );
+
+            return [
+                'id' => (int) $row->id,
+                'kind' => $row->kind,
+                'year' => (int) $row->year,
+                'title' => $row->title,
+                'description' => $row->description,
+                'severity' => $row->severity,
+                'status' => $row->status,
+                'affected_department_id' => (int) $row->affected_department_id,
+                'affected_department_name' => (string) ($deptNames[$row->affected_department_id] ?? 'Department'),
+                'responsible_department_id' => (int) $row->responsible_department_id,
+                'responsible_department_name' => (string) ($deptNames[$row->responsible_department_id] ?? 'Department'),
+                'work_assignment_id' => $row->work_assignment_id ? (int) $row->work_assignment_id : null,
+                'activity_title' => $asgn['activity'] ?? null,
+                'kpi_title' => $asgn['kpi_title'] ?? null,
+                'execution_mode' => $asgn['execution_mode'] ?? 'delivery',
+                'sla_hours' => $slaHours,
+                'downtime_hours' => $downtimeHours,
+                'sla_breached' => $slaBreached,
+                'suggested_deduction_pct' => $this->suggestedDeduction($row->severity, $downtimeHours, $slaHours),
+                'reported_by' => (int) $row->reported_by,
+                'reported_by_name' => $people->get($row->reported_by)?->name ?? 'User',
+                'responsible_user_id' => $row->responsible_user_id ? (int) $row->responsible_user_id : null,
+                'responsible_user_name' => $row->responsible_user_id ? ($people->get($row->responsible_user_id)?->name ?? 'Owner') : null,
+                'blocked_task_id' => $row->blocked_task_id ? (int) $row->blocked_task_id : null,
+                'started_at' => $row->started_at,
+                'resolved_at' => $row->resolved_at,
+                'resolution_note' => $row->resolution_note,
+                'resolved_by_name' => $row->resolved_by ? ($people->get($row->resolved_by)?->name ?? null) : null,
+                'deduction_pct' => round((float) $row->deduction_pct, 2),
+                'deduction_reason' => $row->deduction_reason,
+                'decided_by_name' => $row->decided_by ? ($people->get($row->decided_by)?->name ?? null) : null,
+                'decided_at' => $row->decided_at,
+                'version' => (int) $row->version,
+                'attachments' => $attachments[(int) $row->id] ?? [],
+                'can_acknowledge' => $user->system_role === 'member' && $row->status === 'open' && ($inResponsibleDept || (int) $row->responsible_user_id === (int) $user->id),
+                'can_resolve' => $user->system_role === 'member' && in_array($row->status, ['open', 'acknowledged'], true) && ($inResponsibleDept || (int) $row->responsible_user_id === (int) $user->id),
+                'can_dispute' => $user->system_role === 'member' && in_array($row->status, ['open', 'acknowledged'], true) && $inResponsibleDept,
+                'can_deduct' => $canDeduct && in_array($row->status, ['open', 'acknowledged', 'resolved', 'closed'], true),
+            ];
+        })->values()->all();
+
+        return response()->json([
+            'departments' => $departments,
+            'user_department_ids' => $userDeptIds,
+            'can_report' => $user->system_role !== 'md',
+            'can_direct_deduct' => collect($assignments)->contains(fn ($a) => $a['can_supervise']),
+            'assignments' => $assignments,
+            'my_tasks' => $myTasks,
+            'incidents' => $incidents,
+        ]);
+    }
+
+    public function report(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_active && $user->system_role !== 'md', 403);
+        EvidenceAttachmentController::validateRequest($request);
+
+        $data = $request->validate([
+            'affected_department_id' => ['required', 'integer', 'exists:departments,id'],
+            'responsible_department_id' => ['required', 'integer', 'exists:departments,id'],
+            'work_assignment_id' => ['nullable', 'integer', 'exists:work_assignments,id'],
+            'blocked_task_id' => ['nullable', 'integer', 'exists:delivery_tasks,id'],
+            'title' => ['required', 'string', 'max:300'],
+            'description' => ['required', 'string', 'max:4000'],
+            'severity' => ['required', Rule::in(['critical', 'high', 'medium', 'low'])],
+            'started_at' => ['nullable', 'date'],
+        ]);
+
+        $incidentId = DB::transaction(function () use ($request, $user, $data): int {
+            $assignment = isset($data['work_assignment_id']) ? DB::table('work_assignments')->find($data['work_assignment_id']) : null;
+            if ($assignment) {
+                abort_unless((int) $assignment->department_id === (int) $data['responsible_department_id'], 422, 'Selected activity must belong to the responsible department.');
+            }
+            $planYear = $assignment
+                ? (int) DB::table('performance_plans')->where('id', $assignment->plan_id)->value('year')
+                : (int) now('Asia/Colombo')->year;
+
+            $id = DB::table('service_incidents')->insertGetId([
+                'reported_by' => $user->id,
+                'affected_department_id' => (int) $data['affected_department_id'],
+                'responsible_department_id' => (int) $data['responsible_department_id'],
+                'work_assignment_id' => $assignment ? (int) $assignment->id : null,
+                'responsible_user_id' => $assignment ? (int) $assignment->assignee_id : null,
+                'blocked_task_id' => isset($data['blocked_task_id']) ? (int) $data['blocked_task_id'] : null,
+                'kind' => 'incident',
+                'title' => $data['title'],
+                'description' => $data['description'],
+                'severity' => $data['severity'],
+                'status' => 'open',
+                'started_at' => ! empty($data['started_at']) ? date('Y-m-d H:i:s', strtotime($data['started_at'])) : now(),
+                'year' => $planYear,
+                'version' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            EvidenceAttachmentController::storeFiles($request, 'service_incident', $id);
+            $this->audit($request, 'incident.reported', 'Incident #'.$id.' — '.$data['title'], $data);
+
+            // Notify responsible assignee and responsible department HOF(s)
+            $notifyIds = collect();
+            if ($assignment) {
+                $notifyIds->push((int) $assignment->assignee_id);
+                $notifyIds->push((int) $assignment->owner_id);
+                $coIds = DB::table('assignment_co_owners')->where('work_assignment_id', $assignment->id)->pluck('user_id');
+                $notifyIds = $notifyIds->merge($coIds);
+            }
+            $hofs = DB::table('department_memberships')
+                ->where('department_id', $data['responsible_department_id'])
+                ->where('responsibility', 'hof')
+                ->pluck('user_id');
+            foreach ($notifyIds->concat($hofs)->unique() as $recipientId) {
+                if ((int) $recipientId !== (int) $user->id) {
+                    NotificationController::send(
+                        (int) $recipientId,
+                        'incident:'.$id.':reported',
+                        'incident',
+                        'Service incident reported: '.$data['title'],
+                        ['workspace' => 'incidents', 'page' => 'incidents', 'incident_id' => $id]
+                    );
+                }
+            }
+
+            return $id;
+        });
+
+        return response()->json(['id' => $incidentId, 'message' => 'Service incident reported. The responsible department has been notified.'], 201);
+    }
+
+    public function acknowledge(Request $request, int $incident): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_active && $user->system_role === 'member', 403);
+
+        DB::transaction(function () use ($request, $user, $incident): void {
+            $row = DB::table('service_incidents')->where('id', $incident)->lockForUpdate()->first();
+            abort_unless($row, 404);
+            abort_unless($row->status === 'open', 409, 'Only open incidents can be acknowledged.');
+            $inDept = DB::table('department_memberships')->where('user_id', $user->id)->where('department_id', $row->responsible_department_id)->exists();
+            abort_unless($inDept || (int) $row->responsible_user_id === (int) $user->id, 403);
+
+            DB::table('service_incidents')->where('id', $incident)->update([
+                'status' => 'acknowledged',
+                'responsible_user_id' => $row->responsible_user_id ?: $user->id,
+                'version' => $row->version + 1,
+                'updated_at' => now(),
+            ]);
+            $this->audit($request, 'incident.acknowledged', 'Incident #'.$incident, ['by' => $user->id]);
+        });
+
+        return response()->json(['message' => 'Incident acknowledged.']);
+    }
+
+    public function resolve(Request $request, int $incident): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_active && $user->system_role === 'member', 403);
+        EvidenceAttachmentController::validateRequest($request);
+
+        $data = $request->validate([
+            'resolution_note' => ['required', 'string', 'max:4000'],
+            'resolved_at' => ['nullable', 'date'],
+        ]);
+
+        DB::transaction(function () use ($request, $user, $incident, $data): void {
+            $row = DB::table('service_incidents')->where('id', $incident)->lockForUpdate()->first();
+            abort_unless($row, 404);
+            abort_unless(in_array($row->status, ['open', 'acknowledged'], true), 409, 'This incident is already resolved or closed.');
+            $inDept = DB::table('department_memberships')->where('user_id', $user->id)->where('department_id', $row->responsible_department_id)->exists();
+            abort_unless($inDept || (int) $row->responsible_user_id === (int) $user->id, 403);
+
+            DB::table('service_incidents')->where('id', $incident)->update([
+                'status' => 'resolved',
+                'resolution_note' => $data['resolution_note'],
+                'resolved_by' => $user->id,
+                'resolved_at' => ! empty($data['resolved_at']) ? date('Y-m-d H:i:s', strtotime($data['resolved_at'])) : now(),
+                'version' => $row->version + 1,
+                'updated_at' => now(),
+            ]);
+            EvidenceAttachmentController::storeFiles($request, 'service_incident', $incident);
+            $this->audit($request, 'incident.resolved', 'Incident #'.$incident, $data);
+
+            if ((int) $row->reported_by !== (int) $user->id) {
+                NotificationController::send(
+                    (int) $row->reported_by,
+                    'incident:'.$incident.':resolved',
+                    'incident',
+                    'Service incident resolved: '.$row->title,
+                    ['workspace' => 'incidents', 'page' => 'incidents', 'incident_id' => $incident]
+                );
+            }
+        });
+
+        return response()->json(['message' => 'Incident marked as resolved. Supervisor can now record performance review / deduction.']);
+    }
+
+    public function dispute(Request $request, int $incident): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_active && $user->system_role === 'member', 403);
+        $data = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
+
+        DB::transaction(function () use ($request, $user, $incident, $data): void {
+            $row = DB::table('service_incidents')->where('id', $incident)->lockForUpdate()->first();
+            abort_unless($row, 404);
+            $inDept = DB::table('department_memberships')->where('user_id', $user->id)->where('department_id', $row->responsible_department_id)->exists();
+            abort_unless($inDept, 403);
+
+            DB::table('service_incidents')->where('id', $incident)->update([
+                'status' => 'disputed',
+                'deduction_pct' => 0,
+                'deduction_reason' => 'Disputed: '.$data['reason'],
+                'decided_by' => $user->id,
+                'decided_at' => now(),
+                'version' => $row->version + 1,
+                'updated_at' => now(),
+            ]);
+            if ($row->work_assignment_id) {
+                $this->syncOperationalAssignment((int) $row->work_assignment_id);
+            }
+            $this->audit($request, 'incident.disputed', 'Incident #'.$incident, $data);
+        });
+
+        return response()->json(['message' => 'Incident marked as disputed with zero score impact.']);
+    }
+
+    public function decideDeduction(Request $request, int $incident): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_active && $user->system_role === 'member', 403);
+
+        $data = $request->validate([
+            'deduction_pct' => ['required', 'numeric', 'between:0,100'],
+            'deduction_reason' => ['required', 'string', 'max:2000'],
+            'work_assignment_id' => ['nullable', 'integer', 'exists:work_assignments,id'],
+        ]);
+
+        DB::transaction(function () use ($request, $user, $incident, $data): void {
+            $row = DB::table('service_incidents')->where('id', $incident)->lockForUpdate()->first();
+            abort_unless($row, 404);
+            $assignmentId = (int) ($data['work_assignment_id'] ?? $row->work_assignment_id ?? 0);
+            $assignment = $assignmentId ? DB::table('work_assignments')->find($assignmentId) : null;
+            $targetUserId = (int) ($assignment?->assignee_id ?? $row->responsible_user_id ?? 0);
+
+            $hofDeptIds = DB::table('department_memberships')->where('user_id', $user->id)->where('responsibility', 'hof')->pluck('department_id')->map(fn ($id) => (int) $id)->all();
+            $authorized = $assignment
+                ? $this->canSuperviseAssignment((int) $user->id, $assignment, $hofDeptIds)
+                : $this->canSupervise((int) $user->id, $targetUserId, (int) $row->responsible_department_id, $hofDeptIds);
+            abort_unless($authorized, 403, 'Only the responsible person’s supervisor or department HOF can apply performance deductions.');
+
+            DB::table('service_incidents')->where('id', $incident)->update([
+                'work_assignment_id' => $assignment ? (int) $assignment->id : $row->work_assignment_id,
+                'responsible_user_id' => $targetUserId ?: $row->responsible_user_id,
+                'status' => 'closed',
+                'deduction_pct' => round((float) $data['deduction_pct'], 2),
+                'deduction_reason' => $data['deduction_reason'],
+                'decided_by' => $user->id,
+                'decided_at' => now(),
+                'resolved_at' => $row->resolved_at ?: now(),
+                'version' => $row->version + 1,
+                'updated_at' => now(),
+            ]);
+
+            if ($assignment) {
+                $this->syncOperationalAssignment((int) $assignment->id);
+            }
+
+            $this->audit($request, 'incident.deduction', 'Incident #'.$incident, ['deduction_pct' => $data['deduction_pct'], 'reason' => $data['deduction_reason']]);
+            $notifyTargets = collect([$targetUserId])->filter();
+            if ($assignment) {
+                $notifyTargets = $notifyTargets->merge(DB::table('assignment_co_owners')->where('work_assignment_id', $assignment->id)->pluck('user_id')->map(fn ($id) => (int) $id));
+            }
+            foreach ($notifyTargets->unique() as $uid) {
+                if ($uid && $uid !== (int) $user->id) {
+                    NotificationController::send(
+                        $uid,
+                        'incident:'.$incident.':deduction:'.($row->version + 1).':'.$uid,
+                        'incident',
+                        'Supervisor performance review recorded (-'.round((float) $data['deduction_pct'], 2).'%): '.$row->title,
+                        ['workspace' => 'incidents', 'page' => 'incidents', 'incident_id' => $incident]
+                    );
+                }
+            }
+        });
+
+        return response()->json(['message' => 'Supervisor performance deduction recorded and activity score recalculated.']);
+    }
+
+    public function directDeduction(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_active && $user->system_role === 'member', 403);
+        EvidenceAttachmentController::validateRequest($request);
+
+        $data = $request->validate([
+            'work_assignment_id' => ['required', 'integer', 'exists:work_assignments,id'],
+            'title' => ['required', 'string', 'max:300'],
+            'deduction_pct' => ['required', 'numeric', 'between:0.01,100'],
+            'deduction_reason' => ['required', 'string', 'max:2000'],
+            'severity' => ['sometimes', Rule::in(['critical', 'high', 'medium', 'low'])],
+        ]);
+
+        $id = DB::transaction(function () use ($request, $user, $data): int {
+            $assignment = DB::table('work_assignments')->where('id', $data['work_assignment_id'])->lockForUpdate()->first();
+            abort_unless($assignment, 404);
+            $hofDeptIds = DB::table('department_memberships')->where('user_id', $user->id)->where('responsibility', 'hof')->pluck('department_id')->map(fn ($id) => (int) $id)->all();
+            abort_unless($this->canSuperviseAssignment((int) $user->id, $assignment, $hofDeptIds), 403, 'Only the assignee’s supervisor or department HOF can record a performance deduction.');
+
+            $planYear = (int) DB::table('performance_plans')->where('id', $assignment->plan_id)->value('year');
+
+            $incidentId = DB::table('service_incidents')->insertGetId([
+                'reported_by' => $user->id,
+                'affected_department_id' => (int) $assignment->department_id,
+                'responsible_department_id' => (int) $assignment->department_id,
+                'work_assignment_id' => (int) $assignment->id,
+                'responsible_user_id' => (int) $assignment->assignee_id,
+                'kind' => 'deduction',
+                'title' => $data['title'],
+                'description' => $data['deduction_reason'],
+                'severity' => $data['severity'] ?? 'medium',
+                'status' => 'closed',
+                'started_at' => now(),
+                'resolved_at' => now(),
+                'resolved_by' => $user->id,
+                'deduction_pct' => round((float) $data['deduction_pct'], 2),
+                'deduction_reason' => $data['deduction_reason'],
+                'decided_by' => $user->id,
+                'decided_at' => now(),
+                'year' => $planYear,
+                'version' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            EvidenceAttachmentController::storeFiles($request, 'service_incident', $incidentId);
+            $this->syncOperationalAssignment((int) $assignment->id);
+            $this->audit($request, 'supervisor.deduction', 'Assignment #'.$assignment->id.' — '.$data['title'], $data);
+
+            $notifyTargets = collect([(int) $assignment->assignee_id])
+                ->merge(DB::table('assignment_co_owners')->where('work_assignment_id', $assignment->id)->pluck('user_id')->map(fn ($id) => (int) $id))
+                ->unique();
+            foreach ($notifyTargets as $uid) {
+                if ($uid !== (int) $user->id) {
+                    NotificationController::send(
+                        $uid,
+                        'deduction:'.$incidentId.':'.$uid,
+                        'incident',
+                        'Supervisor performance deduction (-'.round((float) $data['deduction_pct'], 2).'%): '.$data['title'],
+                        ['workspace' => 'incidents', 'page' => 'incidents', 'incident_id' => $incidentId]
+                    );
+                }
+            }
+
+            return $incidentId;
+        });
+
+        return response()->json(['id' => $id, 'message' => 'Supervisor performance deduction recorded and score updated.'], 201);
+    }
+
+    public function syncOperationalAssignment(int $assignmentId): void
+    {
+        $assignment = DB::table('work_assignments')->where('id', $assignmentId)->lockForUpdate()->first();
+        if (! $assignment) {
+            return;
+        }
+        $plan = DB::table('performance_plans')->find($assignment->plan_id);
+        $act = $plan ? collect(app(HofWorkController::class)->activities($plan))->firstWhere('activity_code', $assignment->activity_code) : null;
+        $isOperational = ($act['execution_mode'] ?? 'delivery') === 'operational';
+
+        $totalDeduction = (float) DB::table('service_incidents')
+            ->where('work_assignment_id', $assignmentId)
+            ->where('status', 'closed')
+            ->sum('deduction_pct');
+
+        if ($isOperational) {
+            $score = max(0.0, round(100.0 - $totalDeduction, 2));
+            DB::table('delivery_tasks')
+                ->where('assignment_id', $assignmentId)
+                ->where('generation', $assignment->delivery_generation)
+                ->where('is_active', true)
+                ->update([
+                    'reported_progress' => $score,
+                    'confirmed_progress' => $score,
+                    'status' => $score >= 100 ? 'approved' : 'in_progress',
+                    'updated_at' => now(),
+                ]);
+            DB::table('work_assignments')->where('id', $assignmentId)->update([
+                'reported_progress' => $score,
+                'confirmed_progress' => $score,
+                'version' => $assignment->version + 1,
+                'updated_at' => now(),
+            ]);
+        } elseif ($totalDeduction > 0) {
+            // Also allow supervisor incident deduction to reduce a delivery assignment's confirmed score cleanly
+            $baseConfirmed = (float) $assignment->confirmed_progress;
+            $adjusted = max(0.0, round($baseConfirmed - $totalDeduction, 2));
+            DB::table('work_assignments')->where('id', $assignmentId)->update([
+                'confirmed_progress' => $adjusted,
+                'version' => $assignment->version + 1,
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
+    private function canSuperviseAssignment(int $actorId, object $assignment, array $hofDeptIds): bool
+    {
+        if ($this->canSupervise($actorId, (int) $assignment->assignee_id, (int) $assignment->department_id, $hofDeptIds)) {
+            return true;
+        }
+        $taskAssignees = DB::table('delivery_tasks')
+            ->where('assignment_id', $assignment->id)
+            ->where('generation', $assignment->delivery_generation)
+            ->where('is_active', true)
+            ->pluck('assignee_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique();
+        foreach ($taskAssignees as $uid) {
+            if ($this->canSupervise($actorId, $uid, (int) $assignment->department_id, $hofDeptIds)) {
+                return true;
+            }
+        }
+        $coOwners = DB::table('assignment_co_owners')
+            ->where('work_assignment_id', $assignment->id)
+            ->pluck('user_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique();
+        foreach ($coOwners as $uid) {
+            if ($this->canSupervise($actorId, $uid, (int) $assignment->department_id, $hofDeptIds)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function canSupervise(int $actorId, int $targetUserId, int $departmentId, array $hofDeptIds): bool
+    {
+        if ($targetUserId === $actorId) {
+            return false;
+        }
+        if (in_array($departmentId, $hofDeptIds, true)) {
+            return true;
+        }
+        if ($targetUserId <= 0) {
+            return false;
+        }
+        $edges = DB::table('reporting_relationships')->where('department_id', $departmentId)->get();
+        $queue = [$targetUserId];
+        $visited = [$targetUserId => true];
+        while ($queue !== []) {
+            $current = array_shift($queue);
+            foreach ($edges->where('user_id', $current) as $edge) {
+                $managerId = (int) $edge->manager_id;
+                if ($managerId === $actorId) {
+                    return true;
+                }
+                if (! isset($visited[$managerId])) {
+                    $visited[$managerId] = true;
+                    $queue[] = $managerId;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function suggestedDeduction(string $severity, float $downtimeHours, ?int $slaHours): float
+    {
+        if ($slaHours !== null && $downtimeHours <= $slaHours) {
+            return 0.0;
+        }
+        $excess = $slaHours !== null ? max(0, $downtimeHours - $slaHours) : $downtimeHours;
+        if ($severity === 'critical') {
+            return $excess > 6 ? 15.0 : ($excess > 2 ? 10.0 : 5.0);
+        }
+        if ($severity === 'high') {
+            return $excess > 8 ? 10.0 : 5.0;
+        }
+
+        return $excess > 24 ? 5.0 : 2.0;
+    }
+
+    private function audit(Request $request, string $action, string $subject, array $after): void
+    {
+        DB::table('admin_activity')->insert([
+            'actor_id' => $request->user()->id,
+            'action' => $action,
+            'subject' => $subject,
+            'after_data' => json_encode($after),
+            'created_at' => now(),
+        ]);
+    }
+}
