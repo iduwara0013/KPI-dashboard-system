@@ -7,6 +7,13 @@ import { initialAssignmentDeadline, planAssignmentDeadline } from './assignmentD
 const same = (a, b) => String(a) === String(b);
 const pct = value => `${Number((Number(value) * 100).toFixed(2))}%`;
 
+function equalSplitPcts(ids) {
+  if (!ids.length) return {};
+  const base = Math.floor(10000 / ids.length);
+  const rem = 10000 - base * ids.length;
+  return Object.fromEntries(ids.map((id, i) => [String(id), Number(((base + (i < rem ? 1 : 0)) / 100).toFixed(2))]));
+}
+
 export default function MixedAssignmentForm({ kind, row, managers, employees, session, onClose, onSaved, apiBase = '/hof', planning = false }) {
   const isScorecard = kind === 'scorecard';
   const isKpa = kind === 'kpa';
@@ -19,6 +26,13 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
   const [role, setRole] = useState('manager');
   const [inherit, setInherit] = useState(false);
   const [selectedIds, setSelectedIds] = useState(initialIds);
+  const [pcts, setPcts] = useState(() => {
+    const saved = record?.task_weights;
+    if (saved && Object.keys(saved).length > 0) {
+      return Object.fromEntries(Object.entries(saved).map(([uid, w]) => [String(uid), Number((Number(w) * 100).toFixed(2))]));
+    }
+    return equalSplitPcts(initialIds);
+  });
   const [overrideExisting, setOverrideExisting] = useState(false);
   const planDeadline = isScorecard || isKpa ? (row.due_date || '') : planAssignmentDeadline(kind, row);
   const [form, setForm] = useState({
@@ -42,9 +56,23 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
       : deptEmployees;
 
   const findPerson = id => allEligible.find(p => same(p.id, id));
+  const directExecutorIds = selectedIds.filter(id => {
+    const group = findPerson(id)?._group;
+    return group === 'employee' || group === 'own';
+  });
+  const isDirectEmployeeSplit = !isScorecard && !isKpa && !kpi && !inherit && directExecutorIds.length > 1;
+  const splitTotalPct = Number(directExecutorIds.reduce((sum, id) => sum + (Number(pcts[id]) || 0), 0).toFixed(2));
+  const splitValid = !isDirectEmployeeSplit || (Math.abs(splitTotalPct - 100) <= 0.05 && directExecutorIds.every(id => Number(pcts[id]) > 0));
+
   const togglePerson = id => {
     const key = String(id);
-    setSelectedIds(prev => prev.includes(key) ? prev.filter(x => x !== key) : [...prev, key]);
+    const nextIds = selectedIds.includes(key) ? selectedIds.filter(x => x !== key) : [...selectedIds, key];
+    setSelectedIds(nextIds);
+    const nextDirect = nextIds.filter(uid => {
+      const group = findPerson(uid)?._group;
+      return group === 'employee' || group === 'own';
+    });
+    setPcts(equalSplitPcts(nextDirect));
   };
 
   const reset = record && (!selectedIds.length || !same(record.assignee_id, selectedIds[0]) || row.source_changed || (kpi && !row.valid));
@@ -52,7 +80,11 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
   async function submit(e) {
     e.preventDefault();
     if (!inherit && selectedIds.length === 0) {
-      setError(new Error('Select at least one person (you can choose 1, 2, 3 or more co-owners).'));
+      setError(new Error('Select at least one person (you can choose 1, 2, 3 or more).'));
+      return;
+    }
+    if (!splitValid) {
+      setError(new Error(`Selected employees’ % shares must total 100% (currently ${splitTotalPct}%).`));
       return;
     }
     setBusy(true);
@@ -74,6 +106,9 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
         });
         await onSaved(res.message || 'Assignment saved.');
       } else {
+        const weights = isDirectEmployeeSplit
+          ? Object.fromEntries(directExecutorIds.map(id => [id, Number((Number(pcts[id]) / 100).toFixed(4))]))
+          : undefined;
         const res = await request(`${apiBase}/${kpi ? 'kpi-assignments' : 'assignments'}`, {
           method: 'POST',
           body: {
@@ -82,6 +117,7 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
             source_revision: row.source_revision,
             version: Number(record?.version || 0),
             ...(inherit ? { assignee_id: Number(row.delegation.assignee_id) } : { assignee_id: numericIds[0], assignee_ids: numericIds }),
+            ...(weights ? { weights } : {}),
             due_date: form.due_date || null,
             instructions: form.instructions,
           },
@@ -177,6 +213,39 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
               );
             })}
           </div>
+          {isDirectEmployeeSplit && (
+            <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 10, background: splitValid ? '#f0fdf4' : '#fef2f2', border: `1px solid ${splitValid ? '#86efac' : '#fecaca'}` }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, fontSize: 12.5 }}>
+                <strong style={{ color: splitValid ? '#166534' : '#991b1b' }}>
+                  Individual % split — Total: {splitTotalPct}% {splitValid ? '✓' : '(must equal 100%)'}
+                </strong>
+                <button type="button" className="text-button" onClick={() => setPcts(equalSplitPcts(directExecutorIds))}>Split equally</button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {directExecutorIds.map(id => {
+                  const p = findPerson(id);
+                  return (
+                    <div key={id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+                      <span>{p ? `${p.employee_number ? `${p.employee_number} · ` : ''}${p.name}` : `User #${id}`}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <input
+                          type="number"
+                          aria-label={`Percentage share for ${p?.name || id}`}
+                          min="0.01"
+                          max="100"
+                          step="0.01"
+                          value={pcts[id] ?? ''}
+                          onChange={e => setPcts(prev => ({ ...prev, [id]: e.target.value }))}
+                          style={{ width: 76, padding: '4px 6px', fontSize: 13, textAlign: 'right', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' }}
+                        />
+                        <span>%</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </>}
 
         {(isScorecard || isKpa) && (
@@ -199,9 +268,11 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
         <div className="form-note">
           <Users size={18} />
           <span>
-            {selectedIds.length > 1
-              ? `Shared among ${selectedIds.length} co-owners: everyone shares the same performance score and any co-owner can update or submit work. Counted once on the HOF plan (zero double-counting).`
-              : 'You can assign to 1 person or select 2–3+ co-owners above to share the same responsibility and score.'}
+            {isDirectEmployeeSplit
+              ? `Split across ${directExecutorIds.length} employees (${splitTotalPct}% total): each person submits their own work individually, and deductions can target a single person without penalizing others.`
+              : selectedIds.length > 1
+                ? `Shared among ${selectedIds.length} manager co-owners: each manager can manage and allocate work down to their team. Counted once on the HOF plan (zero double-counting).`
+                : 'You can assign to 1 person, share a KPI/KPA across managers, or split an activity across multiple direct employees with individual % shares.'}
           </span>
         </div>
         {(kpi || isScorecard || isKpa) && (
@@ -218,9 +289,13 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
       </div>
       <div className="modal-footer">
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy}>
+        <button className="btn btn-primary" disabled={busy || !splitValid}>
           {busy ? <LoaderCircle className="spin" size={16} /> : <UserCheck size={16} />}
-          {selectedIds.length > 1 ? `Share with ${selectedIds.length} co-owners` : `Save ${isScorecard ? 'Scorecard' : isKpa ? 'KPA' : kpi ? 'KPI' : 'activity'} assignment`}
+          {isDirectEmployeeSplit
+            ? `Split across ${directExecutorIds.length} employees`
+            : selectedIds.length > 1
+              ? `Share with ${selectedIds.length} co-owners`
+              : `Save ${isScorecard ? 'Scorecard' : isKpa ? 'KPA' : kpi ? 'KPI' : 'activity'} assignment`}
         </button>
       </div>
     </form>

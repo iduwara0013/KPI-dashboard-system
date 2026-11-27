@@ -140,6 +140,13 @@ class HofWorkController extends Controller
             ->orderBy('id')
             ->get()
             ->groupBy('work_assignment_id');
+        $asgnRootTasks = $assignments->isEmpty() ? collect() : DB::table('delivery_tasks')
+            ->whereIn('assignment_id', $assignments->pluck('id'))
+            ->where('is_active', true)
+            ->whereNull('parent_task_id')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('assignment_id');
         $kpiCoOwners = $delegations->isEmpty() ? collect() : DB::table('kpi_delegation_co_owners')
             ->whereIn('kpi_delegation_id', $delegations->pluck('id'))
             ->orderBy('id')
@@ -164,7 +171,11 @@ class HofWorkController extends Controller
                     $assignment->due_date = $assignment->due_date ? substr((string) $assignment->due_date, 0, 10) : null;
                     $coIds = ($asgnCoOwners->get($assignment->id) ?? collect())->pluck('user_id')->map(fn ($id) => (int) $id)->all();
                     $assignment->co_owner_ids = array_values(array_unique([(int) $assignment->assignee_id, ...$coIds]));
-                    $assignment->own_review_configured = (int) $assignment->owner_id === (int) $assignment->assignee_id && DB::table('delivery_tasks')->where('assignment_id', $assignment->id)->where('generation', $assignment->delivery_generation)->where('is_active', true)->exists();
+                    $genRootTasks = ($asgnRootTasks->get($assignment->id) ?? collect())
+                        ->filter(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation)
+                        ->values();
+                    $assignment->task_weights = $genRootTasks->mapWithKeys(fn ($t) => [(string) $t->assignee_id => (float) $t->weight])->all();
+                    $assignment->own_review_configured = (int) $assignment->owner_id === (int) $assignment->assignee_id && $genRootTasks->isNotEmpty();
                     if (! app(DeliveryController::class)->context($assignment)['valid']) {
                         $assignment->confirmed_progress = 0;
                     }
@@ -225,6 +236,8 @@ class HofWorkController extends Controller
             'assignee_id' => ['required_without:assignee_ids', 'nullable', 'integer'],
             'assignee_ids' => ['sometimes', 'array', 'min:1', 'max:10'],
             'assignee_ids.*' => ['integer'],
+            'weights' => ['sometimes', 'nullable', 'array'],
+            'weights.*' => ['numeric', 'between:0.0001,1'],
             'due_date' => ['nullable', 'date_format:Y-m-d'],
             'instructions' => ['nullable', 'string', 'max:1000'],
             'use_kpi_owner' => ['sometimes', 'boolean'],
@@ -307,18 +320,72 @@ class HofWorkController extends Controller
             $id = DB::table('work_assignments')->insertGetId([...$attributes, 'plan_id' => $plan->id, 'activity_code' => $activity['activity_code'], 'created_at' => now()]);
         }
         $record = DB::table('work_assignments')->find($id);
-        $hasDirectExecutor = collect($rolesByUser)->contains(fn ($r) => in_array($r, ['employee', 'own'], true));
-        $sharedTask = DB::table('delivery_tasks')->where('assignment_id', $id)->where('generation', $record->delivery_generation)->where('is_active', true)->whereNull('parent_task_id')->orderBy('id')->first();
-        if ($hasDirectExecutor && ($reset || ! $sharedTask)) {
-            $taskId = DB::table('delivery_tasks')->insertGetId([
-                'assignment_id' => $id, 'generation' => $record->delivery_generation, 'manager_id' => $plan->owner_id,
-                'assignee_id' => $assignee, 'reviewer_id' => $plan->owner_id, 'title' => mb_substr($activity['activity'], 0, 500), 'weight' => 1,
-                'status' => $isOperational ? 'approved' : 'not_started',
-                'reported_progress' => $isOperational ? 100 : 0,
-                'confirmed_progress' => $isOperational ? 100 : 0,
-                'due_date' => $attributes['due_date'], 'instructions' => $attributes['instructions'], 'created_at' => now(), 'updated_at' => now(),
-            ]);
-            $sharedTask = (object) ['id' => $taskId];
+        $directExecutors = array_values(array_filter($coOwners, fn ($uid) => in_array($rolesByUser[$uid], ['employee', 'own'], true)));
+        $allocChanged = false;
+        if ($directExecutors !== []) {
+            $executorWeights = DeliveryController::resolveSplitWeights($directExecutors, $data['weights'] ?? null, 'weights');
+            $existingTasks = DB::table('delivery_tasks')
+                ->where('assignment_id', $id)
+                ->where('generation', $record->delivery_generation)
+                ->where('is_active', true)
+                ->whereNull('parent_task_id')
+                ->orderBy('id')
+                ->get();
+            $existingIds = $existingTasks->pluck('id')->all();
+            $existingByAssignee = $existingTasks->keyBy('assignee_id');
+            $allocChanged = $existingTasks->count() !== count($directExecutors)
+                || collect($directExecutors)->contains(fn ($uid) => ! $existingByAssignee->has($uid) || abs((float) $existingByAssignee[$uid]->weight - $executorWeights[$uid]) > 0.00005);
+            if (! $reset && $existingIds !== [] && $allocChanged) {
+                abort_if(DB::table('delivery_tasks')->whereIn('parent_task_id', $existingIds)->where('is_active', true)->exists(), 409, 'A team member has already divided this work.');
+                abort_if((! $isOperational && $existingTasks->contains(fn ($t) => (float) $t->reported_progress > 0)) || DB::table('task_submissions')->whereIn('task_id', $existingIds)->exists(), 409, 'Activity owners and % shares are locked after work starts or is submitted.');
+            }
+            $keptIds = [];
+            $title = mb_substr($activity['activity'], 0, 500);
+            foreach ($directExecutors as $uid) {
+                $weight = $executorWeights[$uid];
+                $workKind = count($directExecutors) === 1 ? 'activity' : 'task';
+                $existingTask = $existingByAssignee->get($uid);
+                if ($existingTask && ! $reset) {
+                    $taskId = (int) $existingTask->id;
+                    DB::table('delivery_tasks')->where('id', $taskId)->update([
+                        'work_kind' => $workKind,
+                        'title' => $title,
+                        'weight' => $weight,
+                        'due_date' => $attributes['due_date'],
+                        'instructions' => $attributes['instructions'],
+                        'version' => $existingTask->version + 1,
+                        'updated_at' => now(),
+                    ]);
+                    $keptIds[] = $taskId;
+                } else {
+                    $keptIds[] = DB::table('delivery_tasks')->insertGetId([
+                        'assignment_id' => $id,
+                        'generation' => $record->delivery_generation,
+                        'manager_id' => $plan->owner_id,
+                        'work_kind' => $workKind,
+                        'assignee_id' => $uid,
+                        'reviewer_id' => $plan->owner_id,
+                        'title' => $title,
+                        'weight' => $weight,
+                        'status' => $isOperational ? 'approved' : 'not_started',
+                        'reported_progress' => $isOperational ? 100 : 0,
+                        'confirmed_progress' => $isOperational ? 100 : 0,
+                        'due_date' => $attributes['due_date'],
+                        'instructions' => $attributes['instructions'],
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
+            }
+            $removedIds = array_values(array_diff($existingIds, $keptIds));
+            if ($removedIds !== []) {
+                abort_if(
+                    DB::table('service_incidents')->whereIn('target_task_id', $removedIds)->where('status', 'closed')->where('deduction_pct', '>', 0)->exists(),
+                    409,
+                    'Cannot remove an assignee who already has a recorded performance deduction on this activity.'
+                );
+                DB::table('delivery_tasks')->whereIn('id', $removedIds)->update(['is_active' => false, 'updated_at' => now()]);
+            }
         }
         $previousCoOwners = DB::table('assignment_co_owners')->where('work_assignment_id', $id)->where('scope', 'assignment')->pluck('user_id')->map(fn ($uid) => (int) $uid)->all();
         DB::table('assignment_co_owners')->where('work_assignment_id', $id)->where('scope', 'assignment')->delete();
@@ -326,7 +393,7 @@ class HofWorkController extends Controller
             $memberRole = $rolesByUser[$uid];
             DB::table('assignment_co_owners')->insert([
                 'work_assignment_id' => $id,
-                'task_id' => $sharedTask && in_array($memberRole, ['employee', 'own'], true) ? (int) $sharedTask->id : null,
+                'task_id' => null,
                 'scope' => 'assignment',
                 'user_id' => $uid,
                 'recipient_role' => $memberRole,
@@ -334,9 +401,20 @@ class HofWorkController extends Controller
                 'updated_at' => now(),
             ]);
             if (! $inherit && $uid !== (int) $request->user()->id && ($reset || ! in_array($uid, $previousCoOwners, true) || $existing?->due_date != $attributes['due_date'] || $existing?->instructions !== $attributes['instructions'])) {
-                $sharedLabel = count($coOwners) > 1 ? ' (shared with '.count($coOwners).' co-owners)' : '';
+                $sharedLabel = count($coOwners) > 1
+                    ? (in_array($memberRole, ['employee', 'own'], true) ? ' (individual % share)' : ' (shared with '.count($coOwners).' co-owners)')
+                    : '';
                 NotificationController::send($uid, 'assignment:'.$id.':'.$record->version.':'.$uid, 'assignment', 'Activity assigned or updated'.$sharedLabel.': '.$activity['activity'], ['workspace' => 'delivery', 'page' => $memberRole === 'employee' ? 'tasks' : 'activities', 'search' => $activity['activity']]);
             }
+        }
+        if ($directExecutors !== [] && ((! $reset && $allocChanged) || ($isOperational && DB::table('service_incidents')->where('work_assignment_id', $id)->where('status', 'closed')->exists()))) {
+            if ($isOperational) {
+                app(ServiceIncidentController::class)->syncOperationalAssignment((int) $id);
+            } else {
+                app(DeliveryController::class)->rollup($record);
+            }
+            DB::table('work_assignments')->where('id', $id)->update(['version' => $attributes['version']]);
+            $record = DB::table('work_assignments')->find($id);
         }
         $this->audit($request, 'work.assigned', $activity['activity_code'], $existing ? (array) $existing : null, [...$attributes, 'co_owner_ids' => $coOwners]);
 

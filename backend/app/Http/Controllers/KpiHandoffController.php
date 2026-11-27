@@ -288,9 +288,10 @@ class KpiHandoffController extends Controller
             $hasChild = $work && ($activeTasksByAsgn->get($work->id) ?? collect())->contains(
                 fn ($t) => (int) $t->generation === (int) $work->delivery_generation && $t->parent_task_id == $taskId
             );
+            $isOperational = ($row['execution_mode'] ?? 'delivery') === 'operational';
             if (! $work || ! app(DeliveryController::class)->context($work)['valid']
                 || $hasChild
-                || ($taskId && ((float) $assignment->reported_progress > 0 || $submittedTaskIds->has((int) $taskId) || $replacedTaskIds->has((int) $taskId)))) {
+                || ($taskId && ((! $isOperational && (float) $assignment->reported_progress > 0) || $submittedTaskIds->has((int) $taskId) || $replacedTaskIds->has((int) $taskId)))) {
                 return 'This KPI has existing task breakdowns or started work. Continue through its activities and tasks.';
             }
         }

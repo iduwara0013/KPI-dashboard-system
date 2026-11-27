@@ -13,7 +13,7 @@ class SharedCoOwnerAssignmentTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_shared_balanced_scorecard_kpi_and_activity_co_owners_share_score_without_double_counting(): void
+    public function test_shared_manager_kpis_and_individual_employee_split_submissions_and_deductions(): void
     {
         Storage::fake('local');
         $this->seed();
@@ -105,7 +105,6 @@ class SharedCoOwnerAssignmentTest extends TestCase
             'due_date' => '2026-12-31',
         ])->assertOk();
 
-        // All 3 managers see the Finance KPI & Activity in Delivery + Scorecard PDF
         foreach ([$mgr1, $mgr2, $mgr3] as $mgr) {
             $ws = $this->actingAs($mgr)->getJson('/api/delivery/workspace')->assertOk()->json();
             $this->assertNotEmpty($ws['delegated_kpis']);
@@ -116,49 +115,79 @@ class SharedCoOwnerAssignmentTest extends TestCase
             $this->assertEquals('Finance', $sc['rows'][0]['balance_scorecard']);
         }
 
-        // 2. Manager 1 shares the Finance delivery activity among 2 direct Engineers (engA & engB)
+        // 2. Manager 1 splits the Finance delivery activity across 2 direct Engineers (engA 50%, engB 50%)
         $finAssignment = DB::table('work_assignments')->where('plan_id', $planId)->where('activity_code', 'ACT-FIN-1')->first();
         $this->actingAs($mgr1)->postJson("/api/delivery/assignments/{$finAssignment->id}/co-owners", [
             'version' => $finAssignment->version,
             'assignee_ids' => [$engA->id, $engB->id],
         ])->assertOk();
 
-        // Both engA and engB see the shared task in My tasks
+        // Each engineer gets their OWN distinct 50% task!
         $wsA = $this->actingAs($engA)->getJson('/api/delivery/workspace')->assertOk()->json();
         $wsB = $this->actingAs($engB)->getJson('/api/delivery/workspace')->assertOk()->json();
         $this->assertCount(1, $wsA['tasks']);
         $this->assertCount(1, $wsB['tasks']);
-        $sharedTaskId = $wsB['tasks'][0]['id'];
-        $this->assertEquals($wsA['tasks'][0]['id'], $sharedTaskId);
+        $taskAId = $wsA['tasks'][0]['id'];
+        $taskBId = $wsB['tasks'][0]['id'];
+        $this->assertNotEquals($taskAId, $taskBId);
+        $this->assertEquals(0.5, (float) $wsA['tasks'][0]['weight']);
+        $this->assertEquals(0.5, (float) $wsB['tasks'][0]['weight']);
 
-        // Secondary co-owner (engB) submits completion with PDF attachment
-        $pdf = UploadedFile::fake()->create('spec-signoff.pdf', 50, 'application/pdf');
-        $this->actingAs($engB)->post("/api/delivery/tasks/{$sharedTaskId}/submit", [
+        // engA CANNOT submit engB's task!
+        $this->actingAs($engA)->postJson("/api/delivery/tasks/{$taskBId}/submit", [
             'version' => $wsB['tasks'][0]['version'],
-            'evidence' => 'Completed procurement specifications jointly with Engineer Alpha.',
+            'evidence' => 'Unauthorized submission attempt',
+        ])->assertForbidden();
+
+        // engB submits ONLY their own task with PDF attachment
+        $pdf = UploadedFile::fake()->create('spec-signoff.pdf', 50, 'application/pdf');
+        $this->actingAs($engB)->post("/api/delivery/tasks/{$taskBId}/submit", [
+            'version' => $wsB['tasks'][0]['version'],
+            'evidence' => 'Completed Engineer Beta portion of procurement specifications.',
             'attachments' => [$pdf],
         ], ['Accept' => 'application/json'])->assertOk();
 
-        // Primary co-owner (engA) can also download the attachment uploaded by engB!
-        $sub = DB::table('task_submissions')->where('task_id', $sharedTaskId)->orderByDesc('id')->first();
-        $attId = DB::table('evidence_attachments')->where('attachable_type', 'task_submission')->where('attachable_id', $sub->id)->value('id');
-        $this->actingAs($engA)->get("/api/attachments/{$attId}")->assertOk();
+        // Supervisor (mgr1) can download engB's attachment, and approves engB at 80%
+        $subB = DB::table('task_submissions')->where('task_id', $taskBId)->orderByDesc('id')->first();
+        $attId = DB::table('evidence_attachments')->where('attachable_type', 'task_submission')->where('attachable_id', $subB->id)->value('id');
+        $this->actingAs($mgr1)->get("/api/attachments/{$attId}")->assertOk();
 
-        // Manager 1 approves at 80% with supervisor reason -> BOTH engA and engB get 80%, AND all 3 managers get 80%!
-        $taskRow = DB::table('delivery_tasks')->find($sharedTaskId);
-        $this->actingAs($mgr1)->postJson("/api/delivery/submissions/{$sub->id}/review", [
-            'version' => $taskRow->version,
+        $taskBRow = DB::table('delivery_tasks')->find($taskBId);
+        $this->actingAs($mgr1)->postJson("/api/delivery/submissions/{$subB->id}/review", [
+            'version' => $taskBRow->version,
             'decision' => 'approved',
             'approved_score' => 80,
             'review_note' => 'Good technical specs; minor vendor pricing sheet omitted.',
         ])->assertOk();
 
-        foreach ([$engA, $engB, $mgr1, $mgr2, $mgr3] as $member) {
-            $sc = $this->actingAs($member)->getJson("/api/scorecard/{$member->id}/2026")->assertOk()->json();
-            $this->assertEquals(80.0, (float) $sc['summary']['overall_confirmed_pct']);
+        // ONLY engB gets 80%; engA has NOT submitted yet so engA stays 0%; managers get 50%*0 + 50%*80 = 40%!
+        $this->assertEquals(0.0, (float) $this->actingAs($engA)->getJson("/api/scorecard/{$engA->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
+        $this->assertEquals(80.0, (float) $this->actingAs($engB)->getJson("/api/scorecard/{$engB->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
+        foreach ([$mgr1, $mgr2, $mgr3] as $mgr) {
+            $this->assertEquals(40.0, (float) $this->actingAs($mgr)->getJson("/api/scorecard/{$mgr->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
         }
 
-        // 3. HOF shares 1 Operational/SLA activity directly with BOTH engA & engB -> starts at 100%, deduct -15% -> BOTH drop to 85%!
+        // Now engA submits their own task and gets 100% -> managers rise to 50%*100 + 50%*80 = 90%!
+        $taskARow = DB::table('delivery_tasks')->find($taskAId);
+        $this->actingAs($engA)->postJson("/api/delivery/tasks/{$taskAId}/submit", [
+            'version' => $taskARow->version,
+            'evidence' => 'Completed Engineer Alpha portion cleanly.',
+        ])->assertOk();
+        $subA = DB::table('task_submissions')->where('task_id', $taskAId)->orderByDesc('id')->first();
+        $taskARow = DB::table('delivery_tasks')->find($taskAId);
+        $this->actingAs($mgr1)->postJson("/api/delivery/submissions/{$subA->id}/review", [
+            'version' => $taskARow->version,
+            'decision' => 'approved',
+            'approved_score' => 100,
+        ])->assertOk();
+
+        $this->assertEquals(100.0, (float) $this->actingAs($engA)->getJson("/api/scorecard/{$engA->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
+        $this->assertEquals(80.0, (float) $this->actingAs($engB)->getJson("/api/scorecard/{$engB->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
+        foreach ([$mgr1, $mgr2, $mgr3] as $mgr) {
+            $this->assertEquals(90.0, (float) $this->actingAs($mgr)->getJson("/api/scorecard/{$mgr->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
+        }
+
+        // 3. HOF directly splits 1 Operational/SLA activity across BOTH engA (50%) & engB (50%) -> both start at 100%
         $this->actingAs($hof)->postJson('/api/hof/assignments', [
             'plan_id' => $planId,
             'activity_code' => 'ACT-LAN-1',
@@ -169,20 +198,32 @@ class SharedCoOwnerAssignmentTest extends TestCase
 
         $opsAssignment = DB::table('work_assignments')->where('plan_id', $planId)->where('activity_code', 'ACT-LAN-1')->first();
         $this->assertEquals(100.0, (float) $opsAssignment->confirmed_progress);
+        $opsTaskA = DB::table('delivery_tasks')->where('assignment_id', $opsAssignment->id)->where('assignee_id', $engA->id)->where('is_active', true)->first();
+        $opsTaskB = DB::table('delivery_tasks')->where('assignment_id', $opsAssignment->id)->where('assignee_id', $engB->id)->where('is_active', true)->first();
+        $this->assertNotNull($opsTaskA);
+        $this->assertNotNull($opsTaskB);
+        $this->assertNotEquals($opsTaskA->id, $opsTaskB->id);
 
+        // Supervisor deducts -20% ONLY from engA (engB did their job properly and must NOT lose any %!)
         $this->actingAs($mgr1)->postJson('/api/incidents/direct-deduction', [
             'work_assignment_id' => $opsAssignment->id,
-            'title' => 'Core switch outage exceeded 4h SLA',
-            'deduction_pct' => 15,
-            'deduction_reason' => 'Delayed failover response on shared LAN monitoring duty.',
+            'target_task_id' => $opsTaskA->id,
+            'title' => 'Core switch outage during Engineer Alpha shift',
+            'deduction_pct' => 20,
+            'deduction_reason' => 'Delayed failover response during Engineer Alpha shift.',
         ])->assertCreated();
 
-        $this->assertEquals(85.0, (float) DB::table('work_assignments')->where('id', $opsAssignment->id)->value('confirmed_progress'));
+        // ACT-LAN-1 rolls up to 50%*80% + 50%*100% = 90%
+        $this->assertEquals(80.0, (float) DB::table('delivery_tasks')->where('id', $opsTaskA->id)->value('confirmed_progress'));
+        $this->assertEquals(100.0, (float) DB::table('delivery_tasks')->where('id', $opsTaskB->id)->value('confirmed_progress'));
+        $this->assertEquals(90.0, (float) DB::table('work_assignments')->where('id', $opsAssignment->id)->value('confirmed_progress'));
 
-        // Both engA and engB now have 50% Finance (80%) + 50% Ops (85%) = 82.5% confirmed, and HOF ALSO has 82.5% (ZERO double-counting!)
-        foreach ([$engA, $engB, $hof] as $person) {
-            $sc = $this->actingAs($person)->getJson("/api/scorecard/{$person->id}/2026")->assertOk()->json();
-            $this->assertEquals(82.5, (float) $sc['summary']['overall_confirmed_pct']);
-        }
+        // Check individual Scorecards + HOF Scorecard:
+        // engA: 50% Finance (100%) + 50% Ops (80%) = 90.0%
+        // engB: 50% Finance (80%) + 50% Ops (100%) = 90.0%
+        // HOF:  50% Finance (90%) + 50% Ops (90%) = 90.0% (ZERO double-counting!)
+        $this->assertEquals(90.0, (float) $this->actingAs($engA)->getJson("/api/scorecard/{$engA->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
+        $this->assertEquals(90.0, (float) $this->actingAs($engB)->getJson("/api/scorecard/{$engB->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
+        $this->assertEquals(90.0, (float) $this->actingAs($hof)->getJson("/api/scorecard/{$hof->id}/2026")->assertOk()->json('summary.overall_confirmed_pct'));
     }
 }

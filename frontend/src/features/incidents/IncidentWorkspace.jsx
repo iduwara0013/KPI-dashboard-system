@@ -178,7 +178,7 @@ export default function IncidentWorkspace({ session, embedded = true }) {
                   <ArrowRight size={14} />
                   <span>Responsible dept: <strong>{item.responsible_department_name}</strong></span>
                   {item.activity_title && <><span>·</span><span>Activity: <strong>{item.activity_title}</strong> ({item.execution_mode === 'operational' ? 'Operational / SLA' : 'Delivery'})</span></>}
-                  {item.responsible_user_name && <><span>·</span><span>Owner: <strong>{item.responsible_user_name}</strong></span></>}
+                  {item.responsible_user_name && <><span>·</span><span>{item.target_scope === 'individual' ? 'Individual deduction:' : 'Owner:'} <strong>{item.responsible_user_name}</strong>{item.target_weight_pct != null ? ` (${item.target_weight_pct}% share)` : ''}</span></>}
                 </div>
 
                 <p className="incident-desc">{item.description}</p>
@@ -378,8 +378,8 @@ function ReportIncidentForm({ data, onClose, onSaved }) {
       <Field label="Details & impact" required>
         <textarea required rows={4} maxLength={4000} value={description} onChange={e => setDescription(e.target.value)} placeholder="Describe what failed, when it started, and which operations were impacted." />
       </Field>
-      <Field label="Attach proof / screenshot / PDF (optional)" hint="PDF, JPG, PNG or WEBP · max 10 MB each · up to 5 files.">
-        <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={e => setFiles(Array.from(e.target.files || []).slice(0, 5))} />
+      <Field label="Attach proof / screenshot / document (optional)" hint="PDF, Word, Excel, JPG, PNG or WEBP · max 15 MB each · up to 5 files.">
+        <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp" onChange={e => setFiles(Array.from(e.target.files || []).slice(0, 5))} />
       </Field>
     </div>
     <div className="modal-footer">
@@ -391,7 +391,10 @@ function ReportIncidentForm({ data, onClose, onSaved }) {
 
 function DirectDeductionForm({ data, onClose, onSaved }) {
   const supervised = data.assignments.filter(a => a.can_supervise);
-  const [assignmentId, setAssignmentId] = useState(supervised[0] ? String(supervised[0].id) : '');
+  const defaultAsgn = supervised[0] || null;
+  const defaultTargets = (defaultAsgn?.target_tasks || []).filter(t => t.can_supervise);
+  const [assignmentId, setAssignmentId] = useState(defaultAsgn ? String(defaultAsgn.id) : '');
+  const [targetTaskId, setTargetTaskId] = useState(defaultTargets[0] ? String(defaultTargets[0].task_id) : '');
   const [title, setTitle] = useState('');
   const [deductionPct, setDeductionPct] = useState('5');
   const [reason, setReason] = useState('');
@@ -399,6 +402,16 @@ function DirectDeductionForm({ data, onClose, onSaved }) {
   const [files, setFiles] = useState([]);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  const selectedAsgn = supervised.find(a => String(a.id) === String(assignmentId));
+  const supervisedTasks = (selectedAsgn?.target_tasks || []).filter(t => t.can_supervise);
+
+  function handleActivityChange(nextId) {
+    setAssignmentId(nextId);
+    const nextAsgn = supervised.find(a => String(a.id) === String(nextId));
+    const nextTasks = (nextAsgn?.target_tasks || []).filter(t => t.can_supervise);
+    setTargetTaskId(nextTasks[0] ? String(nextTasks[0].task_id) : '');
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -409,6 +422,7 @@ function DirectDeductionForm({ data, onClose, onSaved }) {
       if (files.length > 0) {
         body = new FormData();
         body.append('work_assignment_id', assignmentId);
+        if (targetTaskId) body.append('target_task_id', targetTaskId);
         body.append('title', title);
         body.append('deduction_pct', deductionPct);
         body.append('deduction_reason', reason);
@@ -417,6 +431,7 @@ function DirectDeductionForm({ data, onClose, onSaved }) {
       } else {
         body = {
           work_assignment_id: Number(assignmentId),
+          target_task_id: targetTaskId ? Number(targetTaskId) : null,
           title,
           deduction_pct: Number(deductionPct),
           deduction_reason: reason,
@@ -436,20 +451,37 @@ function DirectDeductionForm({ data, onClose, onSaved }) {
     <div className="modal-body">
       <ErrorBox error={error} />
       <Field label="Subordinate activity" required>
-        <select required value={assignmentId} onChange={e => setAssignmentId(e.target.value)}>
+        <select required value={assignmentId} onChange={e => handleActivityChange(e.target.value)}>
           <option value="">Select supervised activity</option>
           {supervised.map(a => (
             <option key={a.id} value={a.id}>
-              {a.assignee_name} ({a.assignee_epf}) — {a.activity} [Current: {a.confirmed_progress}%]
+              {a.assignee_name}{a.assignee_epf ? ` (${a.assignee_epf})` : ''} — {a.activity} [Activity: {a.confirmed_progress}%]
             </option>
           ))}
         </select>
       </Field>
+      {supervisedTasks.length > 0 && (
+        <Field
+          label="Deduct from (Person)"
+          hint={supervisedTasks.length > 1
+            ? 'Choose the specific employee whose % should drop (other people on this activity will NOT be penalized), or apply to all owners.'
+            : 'Applies directly to this person’s individual task.'}
+        >
+          <select value={targetTaskId} onChange={e => setTargetTaskId(e.target.value)}>
+            {supervisedTasks.map(t => (
+              <option key={t.task_id} value={t.task_id}>
+                {t.assignee_name}{t.assignee_epf ? ` (${t.assignee_epf})` : ''} — {t.weight_pct}% share · Current: {t.confirmed_progress}%
+              </option>
+            ))}
+            {supervisedTasks.length > 1 && <option value="">All assigned owners (entire activity)</option>}
+          </select>
+        </Field>
+      )}
       <Field label="Deduction title" required>
         <input required maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Unplanned LAN switch downtime — delayed response" />
       </Field>
       <div className="form-grid">
-        <Field label="Performance deduction (%)" required hint="Deducted directly from this activity’s score.">
+        <Field label="Performance deduction (%)" required hint={targetTaskId ? 'Deducted only from the selected person’s score.' : 'Deducted from this activity’s score.'}>
           <input type="number" min="0.01" max="100" step="0.5" required value={deductionPct} onChange={e => setDeductionPct(e.target.value)} />
         </Field>
         <Field label="Severity" required>
@@ -464,8 +496,8 @@ function DirectDeductionForm({ data, onClose, onSaved }) {
       <Field label="Supervisor reason (mandatory for audit)" required>
         <textarea required rows={4} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} placeholder="State the specific performance gap, SLA failure or quality issue observed." />
       </Field>
-      <Field label="Supporting proof (optional)" hint="PDF, JPG, PNG or WEBP · max 10 MB each.">
-        <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={e => setFiles(Array.from(e.target.files || []).slice(0, 5))} />
+      <Field label="Supporting proof (optional)" hint="PDF, Word, Excel, JPG, PNG or WEBP · max 15 MB each.">
+        <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp" onChange={e => setFiles(Array.from(e.target.files || []).slice(0, 5))} />
       </Field>
     </div>
     <div className="modal-footer">
@@ -509,8 +541,8 @@ function ResolveIncidentForm({ incident, onClose, onSaved }) {
       <Field label="Root cause & resolution summary" required>
         <textarea required rows={4} maxLength={4000} value={note} onChange={e => setNote(e.target.value)} placeholder="Explain what caused the issue and how it was restored." />
       </Field>
-      <Field label="Attach repair / restoration proof (optional)">
-        <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={e => setFiles(Array.from(e.target.files || []).slice(0, 5))} />
+      <Field label="Attach repair / restoration proof (optional)" hint="PDF, Word, Excel, JPG, PNG or WEBP · max 15 MB each.">
+        <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp" onChange={e => setFiles(Array.from(e.target.files || []).slice(0, 5))} />
       </Field>
     </div>
     <div className="modal-footer">
@@ -523,10 +555,14 @@ function ResolveIncidentForm({ incident, onClose, onSaved }) {
 function DeductIncidentForm({ incident, assignments, onClose, onSaved }) {
   const deptAssignments = assignments.filter(a => String(a.department_id) === String(incident.responsible_department_id) && a.can_supervise);
   const [assignmentId, setAssignmentId] = useState(incident.work_assignment_id ? String(incident.work_assignment_id) : (deptAssignments[0] ? String(deptAssignments[0].id) : ''));
+  const [targetTaskId, setTargetTaskId] = useState(incident.target_task_id ? String(incident.target_task_id) : '');
   const [deductionPct, setDeductionPct] = useState(String(Number(incident.deduction_pct) > 0 ? incident.deduction_pct : (incident.suggested_deduction_pct ?? 0)));
   const [reason, setReason] = useState(incident.deduction_reason || '');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  const selectedAsgn = deptAssignments.find(a => String(a.id) === String(assignmentId));
+  const supervisedTasks = (selectedAsgn?.target_tasks || []).filter(t => t.can_supervise);
 
   async function submit(e) {
     e.preventDefault();
@@ -537,6 +573,7 @@ function DeductIncidentForm({ incident, assignments, onClose, onSaved }) {
         method: 'POST',
         body: {
           work_assignment_id: assignmentId ? Number(assignmentId) : null,
+          target_task_id: targetTaskId ? Number(targetTaskId) : null,
           deduction_pct: Number(deductionPct),
           deduction_reason: reason,
         },
@@ -561,13 +598,25 @@ function DeductIncidentForm({ incident, assignments, onClose, onSaved }) {
         </span>
       </div>
       <Field label="Activity to deduct from" hint="Optional if recording 0% / informational closure.">
-        <select value={assignmentId} onChange={e => setAssignmentId(e.target.value)}>
+        <select value={assignmentId} onChange={e => { setAssignmentId(e.target.value); setTargetTaskId(''); }}>
           <option value="">None (close without linking an activity)</option>
           {deptAssignments.map(a => (
             <option key={a.id} value={a.id}>{a.assignee_name} — {a.activity} ({a.confirmed_progress}%)</option>
           ))}
         </select>
       </Field>
+      {supervisedTasks.length > 0 && (
+        <Field label="Deduct from (Person)" hint="Select a specific individual so others on this activity keep their full score, or apply to the entire activity.">
+          <select value={targetTaskId} onChange={e => setTargetTaskId(e.target.value)}>
+            <option value="">All assigned owners (entire activity)</option>
+            {supervisedTasks.map(t => (
+              <option key={t.task_id} value={t.task_id}>
+                {t.assignee_name}{t.assignee_epf ? ` (${t.assignee_epf})` : ''} — {t.weight_pct}% share · Current: {t.confirmed_progress}%
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field label="Final supervisor deduction (%)" required>
         <input type="number" min="0" max="100" step="0.5" required value={deductionPct} onChange={e => setDeductionPct(e.target.value)} />
       </Field>

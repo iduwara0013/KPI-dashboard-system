@@ -27,7 +27,8 @@ class ServiceIncidentController extends Controller
         // All active assignments for operational/service reporting and supervisor deductions
         $assignments = [];
         $assignmentMap = [];
-        $allTasksByAsgn = DB::table('delivery_tasks')->where('is_active', true)->orderByDesc('id')->get()->groupBy('assignment_id');
+        $allTasksByAsgn = DB::table('delivery_tasks')->where('is_active', true)->orderBy('id')->get()->groupBy('assignment_id');
+        $allTasksById = $allTasksByAsgn->flatten(1)->keyBy('id');
         foreach (DB::table('performance_plans')->whereNotNull('published_revision')->orderByDesc('year')->get() as $plan) {
             $planAssignments = DB::table('work_assignments')->where('plan_id', $plan->id)->get()->keyBy('activity_code');
             foreach (app(HofWorkController::class)->activities($plan) as $act) {
@@ -35,10 +36,33 @@ class ServiceIncidentController extends Controller
                 if (! $asgn) {
                     continue;
                 }
-                $asgnTasks = ($allTasksByAsgn->get($asgn->id) ?? collect())->where('generation', $asgn->delivery_generation);
-                $leafTask = $asgnTasks->first();
-                $effectiveAssigneeId = (int) ($leafTask?->assignee_id ?? $asgn->assignee_id);
+                $asgnTasks = ($allTasksByAsgn->get($asgn->id) ?? collect())
+                    ->filter(fn ($t) => (int) $t->generation === (int) $asgn->delivery_generation)
+                    ->values();
+                $parentIds = $asgnTasks->pluck('parent_task_id')->filter()->map(fn ($id) => (int) $id)->flip();
+                $leafTasks = $asgnTasks->filter(fn ($t) => ! $parentIds->has((int) $t->id))->values();
+                $targetTasks = $leafTasks->map(function ($t) use ($people, $user, $asgn, $hofDeptIds): array {
+                    $person = $people->get($t->assignee_id);
+
+                    return [
+                        'task_id' => (int) $t->id,
+                        'assignee_id' => (int) $t->assignee_id,
+                        'assignee_name' => $person?->name ?? 'Assigned owner',
+                        'assignee_epf' => $person?->employee_number ?? '',
+                        'weight_pct' => round((float) $t->weight * 100, 2),
+                        'confirmed_progress' => round((float) $t->confirmed_progress, 2),
+                        'status' => $t->status,
+                        'can_supervise' => $this->canSupervise((int) $user->id, (int) $t->assignee_id, (int) $asgn->department_id, $hofDeptIds),
+                    ];
+                })->all();
+                $firstLeaf = $leafTasks->first();
+                $effectiveAssigneeId = (int) ($firstLeaf?->assignee_id ?? $asgn->assignee_id);
                 $assignee = $people->get($effectiveAssigneeId) ?? $people->get($asgn->assignee_id);
+                $assigneeDisplayName = count($targetTasks) > 1
+                    ? $targetTasks[0]['assignee_name'].' + '.(count($targetTasks) - 1).' more'
+                    : ($assignee?->name ?? 'Assigned owner');
+                $canSuperviseAny = $this->canSuperviseAssignment((int) $user->id, $asgn, $hofDeptIds)
+                    || collect($targetTasks)->contains(fn ($t) => $t['can_supervise']);
                 $item = [
                     'id' => (int) $asgn->id,
                     'plan_id' => (int) $plan->id,
@@ -52,10 +76,11 @@ class ServiceIncidentController extends Controller
                     'sla_hours' => $act['sla_hours'] ?? null,
                     'owner_id' => (int) $asgn->owner_id,
                     'assignee_id' => $effectiveAssigneeId,
-                    'assignee_name' => $assignee?->name ?? 'Assigned owner',
-                    'assignee_epf' => $assignee?->employee_number ?? '',
+                    'assignee_name' => $assigneeDisplayName,
+                    'assignee_epf' => count($targetTasks) > 1 ? '' : ($assignee?->employee_number ?? ''),
                     'confirmed_progress' => round((float) $asgn->confirmed_progress, 2),
-                    'can_supervise' => $this->canSuperviseAssignment((int) $user->id, $asgn, $hofDeptIds),
+                    'can_supervise' => $canSuperviseAny,
+                    'target_tasks' => $targetTasks,
                 ];
                 $assignments[] = $item;
                 $assignmentMap[(int) $asgn->id] = $item;
@@ -90,20 +115,23 @@ class ServiceIncidentController extends Controller
 
         $attachments = EvidenceAttachmentController::forItems('service_incident', $visible->pluck('id')->map(fn ($id) => (int) $id)->all());
 
-        $incidents = $visible->map(function ($row) use ($user, $deptNames, $people, $assignmentMap, $attachments, $hofDeptIds, $userDeptIds): array {
+        $incidents = $visible->map(function ($row) use ($user, $deptNames, $people, $assignmentMap, $attachments, $hofDeptIds, $userDeptIds, $allTasksById): array {
             $asgn = $row->work_assignment_id ? ($assignmentMap[(int) $row->work_assignment_id] ?? null) : null;
+            $targetTask = $row->target_task_id ? $allTasksById->get((int) $row->target_task_id) : null;
             $startedAt = $row->started_at ? strtotime((string) $row->started_at) : null;
             $endAt = $row->resolved_at ? strtotime((string) $row->resolved_at) : time();
             $downtimeHours = $startedAt && $endAt && $endAt >= $startedAt ? round(($endAt - $startedAt) / 3600, 2) : 0;
             $slaHours = $asgn['sla_hours'] ?? null;
             $slaBreached = $slaHours !== null && $downtimeHours > $slaHours;
             $inResponsibleDept = in_array((int) $row->responsible_department_id, $userDeptIds, true);
-            $canDeduct = $user->system_role === 'member' && $this->canSupervise(
-                (int) $user->id,
-                (int) ($row->responsible_user_id ?? ($asgn['assignee_id'] ?? 0)),
-                (int) $row->responsible_department_id,
-                $hofDeptIds
-            );
+            $canDeduct = $user->system_role === 'member' && ($asgn
+                ? (bool) $asgn['can_supervise']
+                : $this->canSupervise(
+                    (int) $user->id,
+                    (int) ($row->responsible_user_id ?? 0),
+                    (int) $row->responsible_department_id,
+                    $hofDeptIds
+                ));
 
             return [
                 'id' => (int) $row->id,
@@ -118,6 +146,9 @@ class ServiceIncidentController extends Controller
                 'responsible_department_id' => (int) $row->responsible_department_id,
                 'responsible_department_name' => (string) ($deptNames[$row->responsible_department_id] ?? 'Department'),
                 'work_assignment_id' => $row->work_assignment_id ? (int) $row->work_assignment_id : null,
+                'target_task_id' => $row->target_task_id ? (int) $row->target_task_id : null,
+                'target_scope' => $row->target_task_id ? 'individual' : 'activity',
+                'target_weight_pct' => $targetTask ? round((float) $targetTask->weight * 100, 2) : null,
                 'activity_title' => $asgn['activity'] ?? null,
                 'kpi_title' => $asgn['kpi_title'] ?? null,
                 'execution_mode' => $asgn['execution_mode'] ?? 'delivery',
@@ -211,6 +242,7 @@ class ServiceIncidentController extends Controller
             if ($assignment) {
                 $notifyIds->push((int) $assignment->assignee_id);
                 $notifyIds->push((int) $assignment->owner_id);
+                $notifyIds = $notifyIds->merge($this->leafAssigneesForAssignment($assignment));
                 $coIds = DB::table('assignment_co_owners')->where('work_assignment_id', $assignment->id)->pluck('user_id');
                 $notifyIds = $notifyIds->merge($coIds);
             }
@@ -342,6 +374,8 @@ class ServiceIncidentController extends Controller
             'deduction_pct' => ['required', 'numeric', 'between:0,100'],
             'deduction_reason' => ['required', 'string', 'max:2000'],
             'work_assignment_id' => ['nullable', 'integer', 'exists:work_assignments,id'],
+            'target_task_id' => ['nullable', 'integer', 'exists:delivery_tasks,id'],
+            'target_user_id' => ['nullable', 'integer', 'exists:users,id'],
         ]);
 
         DB::transaction(function () use ($request, $user, $incident, $data): void {
@@ -349,16 +383,25 @@ class ServiceIncidentController extends Controller
             abort_unless($row, 404);
             $assignmentId = (int) ($data['work_assignment_id'] ?? $row->work_assignment_id ?? 0);
             $assignment = $assignmentId ? DB::table('work_assignments')->find($assignmentId) : null;
-            $targetUserId = (int) ($assignment?->assignee_id ?? $row->responsible_user_id ?? 0);
+            $explicitTargetTaskId = array_key_exists('target_task_id', $data)
+                ? ($data['target_task_id'] ? (int) $data['target_task_id'] : null)
+                : ($row->target_task_id ? (int) $row->target_task_id : null);
+            $targetTask = $assignment
+                ? $this->resolveTargetLeafTask($assignment, $explicitTargetTaskId, isset($data['target_user_id']) ? (int) $data['target_user_id'] : null)
+                : null;
+            $targetUserId = (int) ($targetTask?->assignee_id ?? $assignment?->assignee_id ?? $row->responsible_user_id ?? 0);
 
             $hofDeptIds = DB::table('department_memberships')->where('user_id', $user->id)->where('responsibility', 'hof')->pluck('department_id')->map(fn ($id) => (int) $id)->all();
-            $authorized = $assignment
-                ? $this->canSuperviseAssignment((int) $user->id, $assignment, $hofDeptIds)
-                : $this->canSupervise((int) $user->id, $targetUserId, (int) $row->responsible_department_id, $hofDeptIds);
+            $authorized = $targetTask && $assignment
+                ? $this->canSupervise((int) $user->id, (int) $targetTask->assignee_id, (int) $assignment->department_id, $hofDeptIds)
+                : ($assignment
+                    ? $this->canSuperviseAssignment((int) $user->id, $assignment, $hofDeptIds)
+                    : $this->canSupervise((int) $user->id, $targetUserId, (int) $row->responsible_department_id, $hofDeptIds));
             abort_unless($authorized, 403, 'Only the responsible person’s supervisor or department HOF can apply performance deductions.');
 
             DB::table('service_incidents')->where('id', $incident)->update([
                 'work_assignment_id' => $assignment ? (int) $assignment->id : $row->work_assignment_id,
+                'target_task_id' => $targetTask ? (int) $targetTask->id : null,
                 'responsible_user_id' => $targetUserId ?: $row->responsible_user_id,
                 'status' => 'closed',
                 'deduction_pct' => round((float) $data['deduction_pct'], 2),
@@ -374,10 +417,20 @@ class ServiceIncidentController extends Controller
                 $this->syncOperationalAssignment((int) $assignment->id);
             }
 
-            $this->audit($request, 'incident.deduction', 'Incident #'.$incident, ['deduction_pct' => $data['deduction_pct'], 'reason' => $data['deduction_reason']]);
-            $notifyTargets = collect([$targetUserId])->filter();
-            if ($assignment) {
-                $notifyTargets = $notifyTargets->merge(DB::table('assignment_co_owners')->where('work_assignment_id', $assignment->id)->pluck('user_id')->map(fn ($id) => (int) $id));
+            $this->audit($request, 'incident.deduction', 'Incident #'.$incident, [
+                'deduction_pct' => $data['deduction_pct'],
+                'reason' => $data['deduction_reason'],
+                'target_task_id' => $targetTask ? (int) $targetTask->id : null,
+            ]);
+            if ($targetTask) {
+                $notifyTargets = collect([(int) $targetTask->assignee_id]);
+            } else {
+                $notifyTargets = collect([$targetUserId])->filter();
+                if ($assignment) {
+                    $notifyTargets = $notifyTargets
+                        ->merge($this->leafAssigneesForAssignment($assignment))
+                        ->merge(DB::table('assignment_co_owners')->where('work_assignment_id', $assignment->id)->pluck('user_id')->map(fn ($id) => (int) $id));
+                }
             }
             foreach ($notifyTargets->unique() as $uid) {
                 if ($uid && $uid !== (int) $user->id) {
@@ -403,6 +456,8 @@ class ServiceIncidentController extends Controller
 
         $data = $request->validate([
             'work_assignment_id' => ['required', 'integer', 'exists:work_assignments,id'],
+            'target_task_id' => ['nullable', 'integer', 'exists:delivery_tasks,id'],
+            'target_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'title' => ['required', 'string', 'max:300'],
             'deduction_pct' => ['required', 'numeric', 'between:0.01,100'],
             'deduction_reason' => ['required', 'string', 'max:2000'],
@@ -413,16 +468,33 @@ class ServiceIncidentController extends Controller
             $assignment = DB::table('work_assignments')->where('id', $data['work_assignment_id'])->lockForUpdate()->first();
             abort_unless($assignment, 404);
             $hofDeptIds = DB::table('department_memberships')->where('user_id', $user->id)->where('responsibility', 'hof')->pluck('department_id')->map(fn ($id) => (int) $id)->all();
-            abort_unless($this->canSuperviseAssignment((int) $user->id, $assignment, $hofDeptIds), 403, 'Only the assignee’s supervisor or department HOF can record a performance deduction.');
+            $targetTask = $this->resolveTargetLeafTask(
+                $assignment,
+                isset($data['target_task_id']) ? (int) $data['target_task_id'] : null,
+                isset($data['target_user_id']) ? (int) $data['target_user_id'] : null
+            );
+            $authorized = $targetTask
+                ? $this->canSupervise((int) $user->id, (int) $targetTask->assignee_id, (int) $assignment->department_id, $hofDeptIds)
+                : $this->canSuperviseAssignment((int) $user->id, $assignment, $hofDeptIds);
+            abort_unless($authorized, 403, 'Only the assignee’s supervisor or department HOF can record a performance deduction.');
 
             $planYear = (int) DB::table('performance_plans')->where('id', $assignment->plan_id)->value('year');
+            $leafAssigneeId = $targetTask
+                ? (int) $targetTask->assignee_id
+                : (int) (DB::table('delivery_tasks')
+                    ->where('assignment_id', $assignment->id)
+                    ->where('generation', $assignment->delivery_generation)
+                    ->where('is_active', true)
+                    ->orderByDesc('id')
+                    ->value('assignee_id') ?: $assignment->assignee_id);
 
             $incidentId = DB::table('service_incidents')->insertGetId([
                 'reported_by' => $user->id,
                 'affected_department_id' => (int) $assignment->department_id,
                 'responsible_department_id' => (int) $assignment->department_id,
                 'work_assignment_id' => (int) $assignment->id,
-                'responsible_user_id' => (int) $assignment->assignee_id,
+                'target_task_id' => $targetTask ? (int) $targetTask->id : null,
+                'responsible_user_id' => $leafAssigneeId,
                 'kind' => 'deduction',
                 'title' => $data['title'],
                 'description' => $data['deduction_reason'],
@@ -443,11 +515,20 @@ class ServiceIncidentController extends Controller
 
             EvidenceAttachmentController::storeFiles($request, 'service_incident', $incidentId);
             $this->syncOperationalAssignment((int) $assignment->id);
-            $this->audit($request, 'supervisor.deduction', 'Assignment #'.$assignment->id.' — '.$data['title'], $data);
+            $this->audit($request, 'supervisor.deduction', 'Assignment #'.$assignment->id.' — '.$data['title'], [
+                ...$data,
+                'target_task_id' => $targetTask ? (int) $targetTask->id : null,
+                'responsible_user_id' => $leafAssigneeId,
+            ]);
 
-            $notifyTargets = collect([(int) $assignment->assignee_id])
-                ->merge(DB::table('assignment_co_owners')->where('work_assignment_id', $assignment->id)->pluck('user_id')->map(fn ($id) => (int) $id))
-                ->unique();
+            if ($targetTask) {
+                $notifyTargets = collect([(int) $targetTask->assignee_id]);
+            } else {
+                $notifyTargets = collect([(int) $assignment->assignee_id, $leafAssigneeId])
+                    ->merge($this->leafAssigneesForAssignment($assignment))
+                    ->merge(DB::table('assignment_co_owners')->where('work_assignment_id', $assignment->id)->pluck('user_id')->map(fn ($id) => (int) $id))
+                    ->unique();
+            }
             foreach ($notifyTargets as $uid) {
                 if ($uid !== (int) $user->id) {
                     NotificationController::send(
@@ -476,39 +557,115 @@ class ServiceIncidentController extends Controller
         $act = $plan ? collect(app(HofWorkController::class)->activities($plan))->firstWhere('activity_code', $assignment->activity_code) : null;
         $isOperational = ($act['execution_mode'] ?? 'delivery') === 'operational';
 
-        $totalDeduction = (float) DB::table('service_incidents')
+        $closedRows = DB::table('service_incidents')
             ->where('work_assignment_id', $assignmentId)
             ->where('status', 'closed')
-            ->sum('deduction_pct');
+            ->get(['target_task_id', 'deduction_pct']);
+        $activityWideDeduction = (float) $closedRows->whereNull('target_task_id')->sum('deduction_pct');
+        $deductionsByTask = $closedRows->whereNotNull('target_task_id')
+            ->groupBy('target_task_id')
+            ->map(fn ($group) => (float) $group->sum('deduction_pct'));
 
-        if ($isOperational) {
-            $score = max(0.0, round(100.0 - $totalDeduction, 2));
-            DB::table('delivery_tasks')
-                ->where('assignment_id', $assignmentId)
-                ->where('generation', $assignment->delivery_generation)
-                ->where('is_active', true)
-                ->update([
+        $activeTasks = DB::table('delivery_tasks')
+            ->where('assignment_id', $assignmentId)
+            ->where('generation', $assignment->delivery_generation)
+            ->where('is_active', true)
+            ->get();
+
+        if ($activeTasks->isEmpty()) {
+            if ($isOperational) {
+                $score = max(0.0, round(100.0 - $activityWideDeduction, 2));
+                DB::table('work_assignments')->where('id', $assignmentId)->update([
+                    'reported_progress' => $score,
+                    'confirmed_progress' => $score,
+                    'version' => $assignment->version + 1,
+                    'updated_at' => now(),
+                ]);
+            } else {
+                app(DeliveryController::class)->rollup($assignment);
+            }
+
+            return;
+        }
+
+        $parentIds = $activeTasks->pluck('parent_task_id')->filter()->map(fn ($id) => (int) $id)->flip();
+        foreach ($activeTasks as $task) {
+            if ($parentIds->has((int) $task->id)) {
+                continue;
+            }
+            $taskDeduct = $activityWideDeduction + (float) ($deductionsByTask->get((int) $task->id) ?? 0.0);
+            if ($isOperational) {
+                $score = max(0.0, round(100.0 - $taskDeduct, 2));
+                DB::table('delivery_tasks')->where('id', $task->id)->update([
                     'reported_progress' => $score,
                     'confirmed_progress' => $score,
                     'status' => $score >= 100 ? 'approved' : 'in_progress',
                     'updated_at' => now(),
                 ]);
-            DB::table('work_assignments')->where('id', $assignmentId)->update([
-                'reported_progress' => $score,
-                'confirmed_progress' => $score,
-                'version' => $assignment->version + 1,
-                'updated_at' => now(),
-            ]);
-        } elseif ($totalDeduction > 0) {
-            // Also allow supervisor incident deduction to reduce a delivery assignment's confirmed score cleanly
-            $baseConfirmed = (float) $assignment->confirmed_progress;
-            $adjusted = max(0.0, round($baseConfirmed - $totalDeduction, 2));
-            DB::table('work_assignments')->where('id', $assignmentId)->update([
-                'confirmed_progress' => $adjusted,
-                'version' => $assignment->version + 1,
-                'updated_at' => now(),
-            ]);
+            } else {
+                if ($task->status !== 'approved') {
+                    continue;
+                }
+                $latestApproved = DB::table('task_submissions')
+                    ->where('task_id', $task->id)
+                    ->where('decision', 'approved')
+                    ->orderByDesc('id')
+                    ->first(['approved_score']);
+                $baseApproved = $latestApproved && $latestApproved->approved_score !== null
+                    ? (float) $latestApproved->approved_score
+                    : 100.0;
+                $adjusted = max(0.0, round($baseApproved - $taskDeduct, 2));
+                DB::table('delivery_tasks')->where('id', $task->id)->update([
+                    'confirmed_progress' => $adjusted,
+                    'updated_at' => now(),
+                ]);
+            }
         }
+
+        app(DeliveryController::class)->rollup($assignment);
+    }
+
+    private function resolveTargetLeafTask(object $assignment, ?int $targetTaskId, ?int $targetUserId): ?object
+    {
+        if ($targetTaskId === null && $targetUserId === null) {
+            return null;
+        }
+        $activeTasks = DB::table('delivery_tasks')
+            ->where('assignment_id', $assignment->id)
+            ->where('generation', $assignment->delivery_generation)
+            ->where('is_active', true)
+            ->get();
+        $parentIds = $activeTasks->pluck('parent_task_id')->filter()->map(fn ($id) => (int) $id)->flip();
+        $leafTasks = $activeTasks->filter(fn ($t) => ! $parentIds->has((int) $t->id));
+
+        if ($targetTaskId !== null) {
+            $task = $leafTasks->firstWhere('id', $targetTaskId);
+            abort_unless($task, 422, 'Choose an active individual task belonging to this activity.');
+
+            return $task;
+        }
+
+        $byUser = $leafTasks->firstWhere('assignee_id', $targetUserId);
+        abort_unless($byUser, 422, 'The selected employee does not have an active individual task on this activity.');
+
+        return $byUser;
+    }
+
+    private function leafAssigneesForAssignment(object $assignment): array
+    {
+        $activeTasks = DB::table('delivery_tasks')
+            ->where('assignment_id', $assignment->id)
+            ->where('generation', $assignment->delivery_generation)
+            ->where('is_active', true)
+            ->get(['id', 'parent_task_id', 'assignee_id']);
+        $parentIds = $activeTasks->pluck('parent_task_id')->filter()->map(fn ($id) => (int) $id)->flip();
+
+        return $activeTasks->filter(fn ($t) => ! $parentIds->has((int) $t->id))
+            ->pluck('assignee_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function canSuperviseAssignment(int $actorId, object $assignment, array $hofDeptIds): bool

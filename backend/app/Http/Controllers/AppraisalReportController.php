@@ -161,17 +161,35 @@ class AppraisalReportController extends Controller
             ->where('status', 'closed')
             ->where('deduction_pct', '>', 0)
             ->get();
-        $coOwnersByAsgn = $closedDeductions->pluck('work_assignment_id')->filter()->isEmpty()
+        $asgnIds = $closedDeductions->pluck('work_assignment_id')->filter()->unique()->values()->all();
+        $coOwnersByAsgn = $asgnIds === []
             ? collect()
             : DB::table('assignment_co_owners')
-                ->whereIn('work_assignment_id', $closedDeductions->pluck('work_assignment_id')->filter()->unique()->all())
+                ->whereIn('work_assignment_id', $asgnIds)
                 ->get()
                 ->groupBy('work_assignment_id');
+        $tasksByAsgn = $asgnIds === []
+            ? collect()
+            : DB::table('delivery_tasks')
+                ->whereIn('assignment_id', $asgnIds)
+                ->where('is_active', true)
+                ->get(['id', 'assignment_id', 'parent_task_id', 'assignee_id'])
+                ->groupBy('assignment_id');
+        $taskById = $tasksByAsgn->flatten(1)->keyBy('id');
         $deductionsByUser = collect();
         foreach ($closedDeductions as $inc) {
-            $uids = collect([(int) $inc->responsible_user_id])->filter();
-            if ($inc->work_assignment_id) {
-                $uids = $uids->merge(($coOwnersByAsgn->get($inc->work_assignment_id) ?? collect())->pluck('user_id')->map(fn ($id) => (int) $id));
+            if ($inc->target_task_id) {
+                $targetTask = $taskById->get((int) $inc->target_task_id);
+                $uids = collect([(int) ($targetTask?->assignee_id ?: $inc->responsible_user_id)])->filter();
+            } else {
+                $uids = collect([(int) $inc->responsible_user_id])->filter();
+                if ($inc->work_assignment_id) {
+                    $asgnTasks = $tasksByAsgn->get($inc->work_assignment_id) ?? collect();
+                    $parentIds = $asgnTasks->pluck('parent_task_id')->filter()->map(fn ($id) => (int) $id)->flip();
+                    $leafUids = $asgnTasks->filter(fn ($t) => ! $parentIds->has((int) $t->id))->pluck('assignee_id')->map(fn ($id) => (int) $id);
+                    $uids = $uids->merge($leafUids)
+                        ->merge(($coOwnersByAsgn->get($inc->work_assignment_id) ?? collect())->pluck('user_id')->map(fn ($id) => (int) $id));
+                }
             }
             foreach ($uids->unique() as $uid) {
                 $existingList = $deductionsByUser->get($uid, collect());

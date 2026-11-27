@@ -22,7 +22,7 @@ import MdWorkspace from '../features/md/MdWorkspace.jsx';
 import MonthlyKpiWorkspace from '../features/kpi/MonthlyKpiWorkspace.jsx';
 import NotificationCenter from '../features/notifications/NotificationCenter.jsx';
 import TvDisplay from '../features/display/TvDisplay.jsx';
-import { extraWorkPath, incidentsPath, resolveWorkspace, workspacePath } from './workspaceRoutes.js';
+import { documentsPath, extraWorkPath, incidentsPath, resolveWorkspace, workspacePath } from './workspaceRoutes.js';
 
 const roles = { super_admin: 'System admin', md: 'MD / executive viewer', plan_editor: 'Plan editor', member: 'Team member' };
 const responsibilities = { hof: 'Head of function', manager: 'Manager', employee: 'Employee' };
@@ -85,7 +85,7 @@ export default function App() {
   }
   function openNotification(target) {
     const resultsRoute = resolveWorkspace('/kpi-results', session);
-    const next = target.workspace === 'incidents' ? incidentsPath(session) : target.workspace === 'extra' ? extraWorkPath(session) : target.workspace === 'delivery' && target.page === 'reviews' && session.workspaces?.includes('hof') ? '/hof/reviews' : target.workspace === 'results' ? (resultsRoute.page ? workspacePath(resultsRoute.workspace, resultsRoute.page) : '/kpi-results') : target.workspace === 'md'
+    const next = target.page === 'documents' ? documentsPath(session) : target.workspace === 'incidents' ? incidentsPath(session) : target.workspace === 'extra' ? extraWorkPath(session) : target.workspace === 'delivery' && target.page === 'reviews' && session.workspaces?.includes('hof') ? '/hof/reviews' : target.workspace === 'results' ? (resultsRoute.page ? workspacePath(resultsRoute.workspace, resultsRoute.page) : '/kpi-results') : target.workspace === 'md'
       ? workspacePath('md', 'work')
       : workspacePath('delivery', target.page === 'activities' && !session.workspaces?.includes('manager') ? 'tasks' : target.page);
     if (resolveWorkspace(next, session).error) return;
