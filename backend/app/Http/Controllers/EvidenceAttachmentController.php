@@ -11,11 +11,26 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EvidenceAttachmentController extends Controller
 {
+    public const ALLOWED_EXTENSIONS = [
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'jpg', 'jpeg', 'png', 'webp',
+    ];
+
     public const ALLOWED_MIMES = [
         'application/pdf',
         'image/jpeg',
         'image/png',
         'image/webp',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'text/csv',
+        'text/plain',
+        'application/csv',
+        'application/vnd.ms-office',
+        'application/zip',
+        'application/x-zip-compressed',
+        'application/octet-stream',
     ];
 
     public static function validateRequest(Request $request, string $field = 'attachments'): void
@@ -25,8 +40,19 @@ class EvidenceAttachmentController extends Controller
         }
         $request->validate([
             $field => ['array', 'max:5'],
-            $field.'.*' => ['file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp'],
+            $field.'.*' => ['file', 'max:15360', 'extensions:'.implode(',', self::ALLOWED_EXTENSIONS)],
         ]);
+    }
+
+    public static function isAllowedFile(UploadedFile $file): bool
+    {
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if (! in_array($ext, self::ALLOWED_EXTENSIONS, true)) {
+            return false;
+        }
+        $mime = strtolower((string) ($file->getMimeType() ?: $file->getClientMimeType() ?: 'application/octet-stream'));
+
+        return in_array($mime, self::ALLOWED_MIMES, true);
     }
 
     public static function storeFiles(Request $request, string $type, int $attachableId, string $field = 'attachments'): array
@@ -43,10 +69,10 @@ class EvidenceAttachmentController extends Controller
             if (! $file instanceof UploadedFile || ! $file->isValid()) {
                 continue;
             }
-            $mime = (string) ($file->getMimeType() ?: $file->getClientMimeType() ?: 'application/octet-stream');
-            if (! in_array($mime, self::ALLOWED_MIMES, true)) {
-                abort(422, 'Only PDF, JPG, PNG and WEBP evidence files are allowed.');
+            if (! self::isAllowedFile($file)) {
+                abort(422, 'Only PDF, Word (DOC/DOCX), Excel (XLS/XLSX/CSV) and image (JPG/PNG/WEBP) files are allowed.');
             }
+            $mime = (string) ($file->getMimeType() ?: $file->getClientMimeType() ?: 'application/octet-stream');
             $path = Storage::disk('local')->putFile('evidence/'.now('Asia/Colombo')->format('Y/m'), $file);
             $id = DB::table('evidence_attachments')->insertGetId([
                 'attachable_type' => $type,
@@ -174,6 +200,11 @@ class EvidenceAttachmentController extends Controller
             if ($isDeptHof) {
                 return;
             }
+        }
+
+        // Allow any direct or indirect manager above the uploader in the reporting hierarchy
+        if (SourceDocumentController::isAboveInHierarchy((int) $user->id, (int) $record->uploaded_by)) {
+            return;
         }
 
         abort(403, 'You are not authorized to view this evidence file.');

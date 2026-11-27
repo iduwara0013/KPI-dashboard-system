@@ -13,11 +13,10 @@ class KpiAssignmentController extends Controller
     public function summaries(array $rows, Collection $delegations): array
     {
         $result = [];
-        $coOwnersByDel = $delegations->isEmpty() ? collect() : DB::table('kpi_delegation_co_owners')
-            ->whereIn('kpi_delegation_id', $delegations->pluck('id'))
+        $coOwnersByDel = $delegations->isEmpty() ? collect() : WorkReadCache::remember('kpi-del-co-owners:all', fn () => DB::table('kpi_delegation_co_owners')
             ->orderBy('id')
             ->get()
-            ->groupBy('kpi_delegation_id');
+            ->groupBy('kpi_delegation_id'));
         foreach (collect($rows)->groupBy(fn ($row) => $row['plan_id'].':'.$row['kpi_code']) as $group) {
             $first = $group->first();
             $delegation = $delegations->first(fn ($record) => (int) $record->plan_id === $first['plan_id'] && $record->kpi_code === $first['kpi_code']);
@@ -27,8 +26,8 @@ class KpiAssignmentController extends Controller
             }
             $signature = hash('sha256', json_encode($group->map(fn ($row) => [$row['activity_code'], $row['source_signature']])->values()->all()));
             $eligible = ! $delegation || app(HofWorkController::class)->recipientRole((int) $delegation->owner_id, (int) $delegation->assignee_id, (int) $first['department_id']) === $delegation->recipient_role;
-            $activeHof = ! $delegation || DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')->join('departments as d', 'd.id', '=', 'm.department_id')
-                ->where('m.user_id', $delegation->owner_id)->where('m.department_id', $first['department_id'])->where('m.responsibility', 'hof')->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->exists();
+            $activeHof = ! $delegation || WorkReadCache::remember('active-hof:'.$delegation->owner_id.':'.$first['department_id'], fn () => DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')->join('departments as d', 'd.id', '=', 'm.department_id')
+                ->where('m.user_id', $delegation->owner_id)->where('m.department_id', $first['department_id'])->where('m.responsibility', 'hof')->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->exists());
             $confirmed = $group->sum(fn ($row) => $row['activity_weight'] * (($row['source_changed'] ?? false) || ! ($row['assignee_eligible'] ?? true) ? 0 : (float) ($row['assignment']->confirmed_progress ?? 0)));
             $result[] = [...$first, 'activity' => $first['kpi_title'], 'activities' => $group->values()->all(),
                 'personal_weight' => round($first['kpa_weight'] * $first['kpi_weight'], 8),
@@ -44,10 +43,15 @@ class KpiAssignmentController extends Controller
 
     public function rowsForPlan(object $plan, ?array $codes = null): array
     {
-        return WorkReadCache::remember('plan-rows:'.$plan->id.':'.$plan->published_revision.':'.json_encode($codes), fn () => $this->planRows($plan, $codes));
+        $all = WorkReadCache::remember('plan-rows:'.$plan->id.':'.$plan->published_revision, fn () => $this->planRows($plan));
+        if ($codes === null) {
+            return $all;
+        }
+
+        return array_values(array_filter($all, fn (array $row): bool => in_array($row['kpi_code'], $codes, true)));
     }
 
-    private function planRows(object $plan, ?array $codes): array
+    private function planRows(object $plan): array
     {
         $assignments = DB::table('work_assignments')->where('plan_id', $plan->id)->get()->keyBy('activity_code');
         $coOwnersByAsgn = $assignments->isEmpty() ? collect() : DB::table('assignment_co_owners')
@@ -56,10 +60,17 @@ class KpiAssignmentController extends Controller
             ->orderBy('id')
             ->get()
             ->groupBy('work_assignment_id');
+        $asgnIds = $assignments->pluck('id')->all();
+        $tasksByAsgn = $asgnIds === [] ? collect() : DB::table('delivery_tasks')
+            ->whereIn('assignment_id', $asgnIds)->where('is_active', true)
+            ->orderByDesc('id')->get()->groupBy('assignment_id');
+        $taskIds = $tasksByAsgn->flatten(1)->pluck('id')->all();
+        $subsByTask = $taskIds === [] ? collect() : DB::table('task_submissions')
+            ->whereIn('task_id', $taskIds)->orderByDesc('id')->get()->groupBy('task_id');
 
-        return array_map(function (array $row) use ($plan, $assignments, $coOwnersByAsgn): array {
+        return array_map(function (array $row) use ($plan, $assignments, $coOwnersByAsgn, $tasksByAsgn, $subsByTask): array {
             $assignment = $assignments->get($row['activity_code']);
-            $valid = $assignment && app(DeliveryController::class)->context($assignment)['valid'];
+            $valid = $assignment && app(DeliveryController::class)->context($assignment, $plan)['valid'];
             if ($assignment) {
                 $ids = ($coOwnersByAsgn->get($assignment->id) ?? collect())->pluck('user_id')->map(fn ($id) => (int) $id)->all();
                 $assignment->co_owner_ids = array_values(array_unique([(int) $assignment->assignee_id, ...$ids]));
@@ -68,9 +79,15 @@ class KpiAssignmentController extends Controller
                 }
             }
             $eligible = ! $assignment || app(HofWorkController::class)->recipientRole((int) $plan->owner_id, (int) $assignment->assignee_id, $row['department_id']) === $assignment->recipient_role;
+            $timeliness = null;
+            if ($valid) {
+                $asgnTasks = ($tasksByAsgn->get($assignment->id) ?? collect())->where('generation', $assignment->delivery_generation)->values();
+                $asgnSubs = $asgnTasks->flatMap(fn ($t) => $subsByTask->get($t->id) ?? collect())->values();
+                $timeliness = app(TimelinessController::class)->forAssignment($assignment, $asgnTasks, $asgnSubs)['summary'];
+            }
 
-            return [...$row, 'timeliness' => $valid ? app(TimelinessController::class)->forAssignment($assignment)['summary'] : null, 'assignment' => $assignment, 'source_changed' => $assignment && $assignment->source_signature !== $row['source_signature'], 'assignee_eligible' => $eligible];
-        }, array_values(array_filter(app(HofWorkController::class)->activities($plan), fn ($row) => $codes === null || in_array($row['kpi_code'], $codes, true))));
+            return [...$row, 'timeliness' => $timeliness, 'assignment' => $assignment, 'source_changed' => $assignment && $assignment->source_signature !== $row['source_signature'], 'assignee_eligible' => $eligible];
+        }, app(HofWorkController::class)->activities($plan));
     }
 
     public function forRecipient(int $user): array

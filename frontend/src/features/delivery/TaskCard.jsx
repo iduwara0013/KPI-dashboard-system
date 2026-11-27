@@ -1,6 +1,6 @@
 import Timeliness from '../../components/Timeliness.jsx';
 import WorkSource from './WorkSource.jsx';
-import { ArrowRight, Building2, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, Clock3, Eye, Send, Target, User, UserCheck, Users } from 'lucide-react';
+import { ArrowRight, Building2, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, Clock3, Eye, FolderOpen, Send, Target, User, UserCheck, Users } from 'lucide-react';
 import { InfoDetails } from '../../components/ui.jsx';
 import { Progress, TaskBadge } from './DeliveryUi.jsx';
 import { pct, editable } from './deliveryFormat.js';
@@ -44,6 +44,7 @@ export default function TaskCard({ task, reviewing, person, department, submissi
         {/* LEGACY TASK-DIVISION (commented out per request — uncomment to re-enable downward task splitting):
         {!reviewing && !readOnly && (task.has_children || task.can_divide) && <button className="btn btn-secondary" disabled={!task.has_children && task.breakdown_locked} onClick={() => onAction('breakdown')}><Users size={16} />{task.has_children ? 'View work breakdown' : 'Divide work'}</button>}
         */}
+        <button type="button" className="btn btn-secondary" onClick={() => onAction('source-docs')}><FolderOpen size={15} />Source documents</button>
         <button className="text-button task-card-history" onClick={() => onAction('history')}><Eye size={16} />Evidence & review history</button>
       </div>
     </aside>

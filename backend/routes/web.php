@@ -20,6 +20,7 @@ use App\Http\Controllers\PlanWorkController;
 use App\Http\Controllers\ScorecardController;
 use App\Http\Controllers\ServiceIncidentController;
 use App\Http\Controllers\SessionController;
+use App\Http\Controllers\SourceDocumentController;
 use App\Http\Controllers\TvDisplayController;
 use App\Http\Controllers\WorkChangeController;
 use App\Http\Middleware\EnforceExecutiveReadOnly;
@@ -67,6 +68,15 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
     });
     Route::middleware('auth')->get('/scorecard/{owner}/{year}', [ScorecardController::class, 'show'])->whereNumber(['owner', 'year']);
     Route::middleware('auth')->get('/attachments/{attachment}', [EvidenceAttachmentController::class, 'download'])->whereNumber('attachment');
+    Route::middleware('auth')->prefix('evaluation-documents')->group(function () {
+        Route::get('/workspace', [SourceDocumentController::class, 'workspace']);
+        Route::get('/assignments/{assignment}', [SourceDocumentController::class, 'forAssignment'])->whereNumber('assignment');
+        Route::post('/upload', [SourceDocumentController::class, 'upload'])->middleware('throttle:30,1');
+        Route::get('/{document}/download', [SourceDocumentController::class, 'download'])->whereNumber('document');
+        Route::delete('/{document}', [SourceDocumentController::class, 'destroy'])->whereNumber('document')->middleware('throttle:30,1');
+        Route::get('/export/person/{owner}/{year}', [SourceDocumentController::class, 'exportPersonZip'])->whereNumber(['owner', 'year']);
+        Route::get('/export/team/{year}', [SourceDocumentController::class, 'exportTeamZip'])->whereNumber('year');
+    });
     Route::middleware('auth')->prefix('incidents')->group(function () {
         Route::get('/workspace', [ServiceIncidentController::class, 'workspace']);
         Route::post('/report', [ServiceIncidentController::class, 'report'])->middleware('throttle:30,1');

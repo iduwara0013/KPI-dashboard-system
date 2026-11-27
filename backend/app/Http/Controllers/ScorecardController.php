@@ -417,8 +417,10 @@ class ScorecardController extends Controller
         $ownerTasks = DB::table('delivery_tasks')->where('is_active', true)
             ->where(fn ($query) => $query->where('assignee_id', $owner)->when($coTaskIds !== [], fn ($q) => $q->orWhereIn('id', $coTaskIds)))
             ->orderBy('id')->get();
+        $ownerTaskAssignments = $ownerTasks->isEmpty() ? collect() : DB::table('work_assignments')
+            ->whereIn('id', $ownerTasks->pluck('assignment_id')->unique()->all())->get()->keyBy('id');
         foreach ($ownerTasks as $task) {
-            $assignment = DB::table('work_assignments')->find($task->assignment_id);
+            $assignment = $ownerTaskAssignments->get($task->assignment_id);
             if (! $assignment || (int) $task->generation !== (int) $assignment->delivery_generation || (int) $assignment->owner_id === $owner || (((int) $assignment->assignee_id === $owner && $assignment->recipient_role === 'manager') || in_array((int) $assignment->id, $coManagerAsgnIds, true))) {
                 continue;
             }
@@ -525,32 +527,30 @@ class ScorecardController extends Controller
         return $entries;
     }
 
+    private function allActiveTasksWithAssignee(): Collection
+    {
+        return WorkReadCache::remember('scorecard:active-tasks-by-asgn', fn () => DB::table('delivery_tasks as t')
+            ->join('users as u', 'u.id', '=', 't.assignee_id')
+            ->where('t.is_active', true)
+            ->orderBy('t.id')
+            ->get(['t.id', 't.assignment_id', 't.generation', 't.parent_task_id', 't.title', 't.weight', 't.work_points', 't.confirmed_progress', 't.reported_progress', 't.status', 'u.name as assignee_name'])
+            ->groupBy('assignment_id'));
+    }
+
     private function childTasksForAssignment(int $assignmentId, int $generation): array
     {
-        return $this->formatChildTasks(
-            DB::table('delivery_tasks as t')
-                ->join('users as u', 'u.id', '=', 't.assignee_id')
-                ->where('t.assignment_id', $assignmentId)
-                ->where('t.generation', $generation)
-                ->whereNull('t.parent_task_id')
-                ->where('t.is_active', true)
-                ->orderBy('t.id')
-                ->get(['t.id', 't.title', 't.weight', 't.work_points', 't.confirmed_progress', 't.reported_progress', 't.status', 'u.name as assignee_name'])
-        );
+        $tasks = ($this->allActiveTasksWithAssignee()->get($assignmentId) ?? collect())
+            ->filter(fn ($t) => (int) $t->generation === $generation && $t->parent_task_id === null);
+
+        return $this->formatChildTasks($tasks);
     }
 
     private function childTasksForParentTask(int $assignmentId, int $generation, int $parentTaskId): array
     {
-        return $this->formatChildTasks(
-            DB::table('delivery_tasks as t')
-                ->join('users as u', 'u.id', '=', 't.assignee_id')
-                ->where('t.assignment_id', $assignmentId)
-                ->where('t.generation', $generation)
-                ->where('t.parent_task_id', $parentTaskId)
-                ->where('t.is_active', true)
-                ->orderBy('t.id')
-                ->get(['t.id', 't.title', 't.weight', 't.work_points', 't.confirmed_progress', 't.reported_progress', 't.status', 'u.name as assignee_name'])
-        );
+        $tasks = ($this->allActiveTasksWithAssignee()->get($assignmentId) ?? collect())
+            ->filter(fn ($t) => (int) $t->generation === $generation && (int) $t->parent_task_id === $parentTaskId);
+
+        return $this->formatChildTasks($tasks);
     }
 
     private function formatChildTasks(Collection $tasks): array

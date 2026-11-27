@@ -95,8 +95,10 @@ class PersonalAllocationController extends Controller
         $ownerTasks = DB::table('delivery_tasks')->where('is_active', true)
             ->where(fn ($query) => $query->where('assignee_id', $owner)->when($coTaskIds !== [], fn ($q) => $q->orWhereIn('id', $coTaskIds)))
             ->get();
+        $taskAssignments = $ownerTasks->isEmpty() ? collect() : DB::table('work_assignments')
+            ->whereIn('id', $ownerTasks->pluck('assignment_id')->unique()->all())->get()->keyBy('id');
         foreach ($ownerTasks as $task) {
-            $assignment = DB::table('work_assignments')->find($task->assignment_id);
+            $assignment = $taskAssignments->get($task->assignment_id);
             if (! $assignment || (int) $task->generation !== (int) $assignment->delivery_generation || (int) $assignment->owner_id === $owner || (((int) $assignment->assignee_id === $owner && $assignment->recipient_role === 'manager') || in_array((int) $assignment->id, $coManagerAsgnIds, true))) {
                 continue;
             }

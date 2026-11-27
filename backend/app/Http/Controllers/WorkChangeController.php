@@ -26,8 +26,12 @@ class WorkChangeController extends Controller
 
     public function replacement(int $task): ?object
     {
-        return DB::table('work_replacements as r')->join('extra_work_assignments as e', 'e.id', '=', 'r.extra_assignment_id')
-            ->where('r.task_id', $task)->first(['r.*', 'e.title as extra_title', 'e.confirmed_progress as extra_confirmed_progress', 'e.reported_progress as extra_reported_progress']);
+        $byTask = WorkReadCache::remember('work-replacements:by-task', fn () => DB::table('work_replacements as r')
+            ->join('extra_work_assignments as e', 'e.id', '=', 'r.extra_assignment_id')
+            ->get(['r.*', 'e.title as extra_title', 'e.confirmed_progress as extra_confirmed_progress', 'e.reported_progress as extra_reported_progress'])
+            ->keyBy('task_id'));
+
+        return $byTask->get($task);
     }
 
     public function fullyReplaced(int $task): bool

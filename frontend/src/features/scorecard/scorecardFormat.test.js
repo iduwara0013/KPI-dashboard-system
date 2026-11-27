@@ -102,5 +102,9 @@ test('buildScorecardHtml escapes user text and includes totals and dynamic signa
   assert.match(html, /G A S GAJADEERA/);
   assert.match(html, /Monthly Financial Statements/);
   assert.match(html, /Source Document for Evaluation/);
+  assert.match(html, /<td class="center target-cell">—<\/td>/);
+  assert.match(html, /<th>KPI Measures<\/th>/);
+  assert.doesNotMatch(html, /<th>KPA %<\/th>/);
+  assert.doesNotMatch(html, /<th>KPI %<\/th>/);
   assert.match(html, /Monitoring Frequency:/);
 });

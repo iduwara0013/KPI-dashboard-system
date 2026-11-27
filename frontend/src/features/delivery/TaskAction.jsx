@@ -68,9 +68,9 @@ export default function TaskAction({ kind, task, submissions, person, onClose, o
 • What checks were completed?
 • Where can the result be verified?" /></Field>
         <div className="delivery-evidence-link">
-          <span className="delivery-link-heading"><Paperclip size={17} />Upload evidence files (PDF / Images)</span>
-          <Field label="Attach PDF or image proof (optional)" hint="PDF, JPG, PNG or WEBP · max 10 MB each · up to 5 files.">
-            <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={e => setFiles(Array.from(e.target.files || []).slice(0, 5))} />
+          <span className="delivery-link-heading"><Paperclip size={17} />Upload evidence / source documents (PDF, Word, Excel, Images)</span>
+          <Field label="Attach proof or source documents (optional)" hint="PDF, DOC/DOCX, XLS/XLSX/CSV, JPG/PNG/WEBP · max 15 MB each · up to 5 files.">
+            <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp" onChange={e => setFiles(Array.from(e.target.files || []).slice(0, 5))} />
           </Field>
           {files.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12.5 }}>{files.map((file, idx) => <li key={`${file.name}-${idx}`}>{file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)</li>)}</ul>}
         </div>

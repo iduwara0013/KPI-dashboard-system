@@ -87,7 +87,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
     : (typeof window !== 'undefined' ? `${window.location.origin}${logoUrl}` : logoUrl);
 
   const tableBody = rows.length === 0
-    ? `<tr><td colspan="11" class="empty-cell">No published KPIs, activities or tasks are assigned for ${escapeHtml(year)}.</td></tr>`
+    ? `<tr><td colspan="10" class="empty-cell">No published KPIs, activities or tasks are assigned for ${escapeHtml(year)}.</td></tr>`
     : rows.map((row, index) => {
       const prev = index > 0 ? rows[index - 1] : null;
       const sameBsc = Boolean(prev && prev.balance_scorecard === row.balance_scorecard);
@@ -95,7 +95,6 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
       const bsc = bscStyle(row.balance_scorecard);
       const bscCell = `<td class="bsc-cell${sameBsc ? ' bsc-cont' : ''}" style="background:${bsc.bg};color:${bsc.color};">${escapeHtml(row.balance_scorecard)}</td>`;
       const kpaCell = `<td class="kpa-cell${sameKpa ? ' kpa-cont' : ''}">${sameKpa ? `<span class="cont-title">${escapeHtml(row.kpa_title)}</span>` : `<strong>${escapeHtml(row.kpa_title)}</strong>`}</td>`;
-      const kpaWeightCell = `<td class="center weight-cell${sameKpa ? ' kpa-cont' : ''}">${sameKpa ? `<span class="cont-meta">${fmtPct(row.kpa_weight_pct)}</span>` : `<strong>${fmtPct(row.kpa_weight_pct)}</strong>${row.kpa_confirmed_pct !== undefined ? `<div class="sub-meta">Done: ${fmtPct(row.kpa_confirmed_pct)}</div>` : ''}`}</td>`;
       const sourceDocCell = `<td class="doc-cell">${row.source_document ? escapeHtml(row.source_document) : '<span class="cont-meta">—</span>'}</td>`;
       const activitiesHtml = row.activities.map((act, idx) => `<li class="act-item">
           <div class="act-line"><strong>${idx + 1}.</strong> ${escapeHtml(act.title)}</div>
@@ -110,12 +109,11 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         ${kpaCell}
         <td class="center ref-cell">${escapeHtml(row.ref)}</td>
         <td class="kpi-cell"><strong>${escapeHtml(row.kpi_title)}</strong><div class="sub-meta">${escapeHtml(row.kpi_code)} · ${escapeHtml(row.source_kind)}</div></td>
-        <td class="center target-cell">${escapeHtml(formatTarget(row.target_value, row.target_unit))}</td>
+        <td class="center target-cell">—</td>
         ${sourceDocCell}
         <td class="act-cell"><ol class="act-list">${activitiesHtml}</ol></td>
         <td class="center freq-cell">${escapeHtml(frequencyCode(row.frequency))}</td>
-        ${kpaWeightCell}
-        <td class="center weight-cell"><strong>${fmtPct(row.kpi_weight_pct)}</strong>${row.kpi_within_kpa_pct !== undefined ? `<div class="sub-meta">${fmtPct(row.kpi_within_kpa_pct)} of KPA</div>` : ''}</td>
+        <td class="center weight-cell"><strong>${fmtPct(row.kpi_weight_pct)}</strong></td>
         <td class="center achieved-cell">
           <strong>${fmtPct(row.confirmed_progress)}</strong>
           <div class="sub-meta">Earned: ${fmtPct(row.achieved_contribution_pct)}</div>
@@ -172,7 +170,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   .cont-title { display: block; font-size: 8.2pt; color: #64748b; }
   .cont-meta { font-size: 8pt; color: #64748b; }
   .doc-cell { font-size: 8.3pt; color: #1e293b; white-space: pre-line; }
-  .kpi-cell strong { display: block; font-size: 9pt; color: #0f172a; }
+  .kpi-cell strong { display: block; font-size: 8.5pt; color: #0f172a; white-space: pre-line; font-weight: 600; line-height: 1.38; }
   .sub-meta { font-size: 7.8pt; color: #475569; margin-top: 3px; }
   .target-cell { font-weight: 700; background: #f8fafc; vertical-align: middle !important; }
   .freq-cell, .weight-cell, .achieved-cell, .ref-cell { vertical-align: middle !important; }
@@ -232,16 +230,15 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   <table class="scorecard">
     <colgroup>
       <col style="width:7.5%" />
-      <col style="width:11.5%" />
+      <col style="width:12%" />
       <col style="width:3%" />
-      <col style="width:13.5%" />
-      <col style="width:6%" />
-      <col style="width:14.5%" />
-      <col style="width:24.5%" />
+      <col style="width:15.5%" />
+      <col style="width:5.5%" />
+      <col style="width:15%" />
+      <col style="width:26%" />
       <col style="width:3.5%" />
-      <col style="width:5%" />
-      <col style="width:5.5%" />
-      <col style="width:5.5%" />
+      <col style="width:6%" />
+      <col style="width:6%" />
     </colgroup>
     <thead>
       <tr>
@@ -253,8 +250,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         <th>Source Document for Evaluation</th>
         <th>Key Activities</th>
         <th>Freq</th>
-        <th>KPA %</th>
-        <th>KPI %</th>
+        <th>KPI Measures</th>
         <th>Achieved %</th>
       </tr>
     </thead>
@@ -267,7 +263,6 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
           TOTAL SUMMARY: ${escapeHtml(summary.total_kpas)} KPAs · ${escapeHtml(summary.total_kpis)} KPIs · ${escapeHtml(summary.total_items)} Activities/Tasks (${escapeHtml(summary.approved_items)} Approved)
           <span class="sub-total-note"> · Reported Progress: ${fmtPct(summary.overall_reported_pct)}</span>
         </td>
-        <td class="center">${fmtPct(summary.total_weight_pct)}</td>
         <td class="center">${fmtPct(summary.total_weight_pct)}</td>
         <td class="center">${fmtPct(summary.overall_confirmed_pct)}</td>
       </tr>

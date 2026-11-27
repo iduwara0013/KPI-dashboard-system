@@ -7,7 +7,6 @@ import {
   buildScorecardHtml,
   computeRowSpans,
   fmtPct,
-  formatTarget,
   frequencyCode,
 } from './scorecardFormat.js';
 import './scorecard.css';
@@ -129,8 +128,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                     <th>Source Document for Evaluation</th>
                     <th>Key Activities</th>
                     <th>Freq</th>
-                    <th>KPA %</th>
-                    <th>KPI %</th>
+                    <th>KPI Measures</th>
                     <th>Achieved %</th>
                   </tr>
                 </thead>
@@ -142,7 +140,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                       {kpaSpans[index] > 0 && <td rowSpan={kpaSpans[index]} className="sc-kpa"><strong>{row.kpa_title}</strong></td>}
                       <td className="sc-center">{row.ref}</td>
                       <td className="sc-kpi"><strong>{row.kpi_title}</strong><small>{row.kpi_code} · {row.source_kind}</small></td>
-                      <td className="sc-center sc-target">{formatTarget(row.target_value, row.target_unit)}</td>
+                      <td className="sc-center sc-target">—</td>
                       <td className="sc-doc">{row.source_document || '—'}</td>
                       <td className="sc-activities">
                         <ol>
@@ -156,8 +154,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                         </ol>
                       </td>
                       <td className="sc-center">{frequencyCode(row.frequency)}</td>
-                      {kpaSpans[index] > 0 && <td rowSpan={kpaSpans[index]} className="sc-center sc-achieved"><strong>{fmtPct(row.kpa_weight_pct)}</strong>{row.kpa_confirmed_pct !== undefined && <small>Done: {fmtPct(row.kpa_confirmed_pct)}</small>}</td>}
-                      <td className="sc-center sc-achieved"><strong>{fmtPct(row.kpi_weight_pct)}</strong>{row.kpi_within_kpa_pct !== undefined && <small>{fmtPct(row.kpi_within_kpa_pct)} of KPA</small>}</td>
+                      <td className="sc-center sc-achieved"><strong>{fmtPct(row.kpi_weight_pct)}</strong></td>
                       <td className="sc-center sc-achieved"><strong>{fmtPct(row.confirmed_progress)}</strong><small>Earned {fmtPct(row.achieved_contribution_pct)}</small></td>
                     </tr>;
                   })}
@@ -167,7 +164,6 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                     <td colSpan={8}>
                       TOTAL: {data.summary.total_kpas} KPAs · {data.summary.total_kpis} KPIs · {data.summary.total_items} Activities/Tasks ({data.summary.approved_items} Approved) · Reported {fmtPct(data.summary.overall_reported_pct)}
                     </td>
-                    <td className="sc-center">{fmtPct(data.summary.total_weight_pct)}</td>
                     <td className="sc-center">{fmtPct(data.summary.total_weight_pct)}</td>
                     <td className="sc-center">{fmtPct(data.summary.overall_confirmed_pct)}</td>
                   </tr>

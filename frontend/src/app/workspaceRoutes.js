@@ -1,9 +1,9 @@
 const pages = {
   admin: ['overview', 'people', 'departments', 'reporting', 'access', 'activity'],
-  planning: ['work', 'extra', 'overview', 'plans', 'history', 'allocations', 'results', 'incidents'],
-  md: ['extra', 'overview', 'departments', 'hofs', 'work', 'incidents'],
-  hof: ['extra', 'overview', 'breakdown', 'activities', 'own', 'delegated', 'team', 'reviews', 'personal', 'results', 'incidents'],
-  delivery: ['extra', 'overview', 'activities', 'kpis', 'tasks', 'reviews', 'team', 'personal', 'results', 'incidents'],
+  planning: ['work', 'extra', 'overview', 'plans', 'history', 'allocations', 'results', 'incidents', 'documents'],
+  md: ['extra', 'overview', 'departments', 'hofs', 'work', 'incidents', 'documents'],
+  hof: ['extra', 'overview', 'breakdown', 'activities', 'own', 'delegated', 'team', 'reviews', 'personal', 'results', 'incidents', 'documents'],
+  delivery: ['extra', 'overview', 'activities', 'kpis', 'tasks', 'reviews', 'team', 'personal', 'results', 'incidents', 'documents'],
 };
 
 export function workspacePath(workspace, page) {
@@ -22,6 +22,7 @@ export function resolveWorkspace(pathname, user) {
   const hof = member && user.workspaces?.includes('hof');
   const delivery = member && user.workspaces?.some(role => ['hof', 'manager', 'employee'].includes(role));
   if (path === '/delivery/reviews' && hof) return { workspace: 'hof', page: 'reviews' };
+  if (path === '/delivery/documents' && hof) return { workspace: 'hof', page: 'documents' };
   const home = { super_admin: 'admin', plan_editor: 'planning', md: 'md' }[role]
     ?? (hof ? 'hof' : 'delivery');
   const access = {
@@ -58,4 +59,9 @@ export function extraWorkPath(user) {
 export function incidentsPath(user) {
   const workspace = user.system_role === 'md' ? 'md' : user.system_role === 'plan_editor' ? 'planning' : user.workspaces?.includes('hof') ? 'hof' : 'delivery';
   return workspacePath(workspace, 'incidents');
+}
+
+export function documentsPath(user) {
+  const workspace = user.system_role === 'md' ? 'md' : user.system_role === 'plan_editor' ? 'planning' : user.workspaces?.includes('hof') ? 'hof' : 'delivery';
+  return workspacePath(workspace, 'documents');
 }

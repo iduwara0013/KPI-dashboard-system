@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { extraWorkPath, incidentsPath, resolveWorkspace } from './workspaceRoutes.js';
+import { documentsPath, extraWorkPath, incidentsPath, resolveWorkspace } from './workspaceRoutes.js';
 
 const hof = { system_role: 'member', workspaces: ['hof'] };
 const employee = { system_role: 'member', workspaces: ['employee'] };
@@ -18,6 +18,14 @@ test('service incidents links keep each role in its authorized workspace', () =>
     assert.equal(incidentsPath(user), `/${area}/incidents`);
     assert.deepEqual(resolveWorkspace(incidentsPath(user), user), { workspace: area, page: 'incidents' });
   }
+});
+
+test('evaluation documents links keep each role in its authorized workspace', () => {
+  for (const [user, area] of [[hof, 'hof'], [employee, 'delivery'], [{ system_role: 'md' }, 'md'], [{ system_role: 'plan_editor' }, 'planning']]) {
+    assert.equal(documentsPath(user), `/${area}/documents`);
+    assert.deepEqual(resolveWorkspace(documentsPath(user), user), { workspace: area, page: 'documents' });
+  }
+  assert.deepEqual(resolveWorkspace('/delivery/documents', hof), { workspace: 'hof', page: 'documents' });
 });
 
 test('the home URL still opens the workspace assigned to each role', () => {

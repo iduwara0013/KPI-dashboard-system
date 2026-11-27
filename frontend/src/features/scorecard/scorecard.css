@@ -149,9 +149,15 @@
 }
 
 .sc-kpa strong,
-.sc-kpi strong,
 .sc-achieved strong {
   display: block;
+}
+
+.sc-kpi strong {
+  display: block;
+  white-space: pre-line;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .sc-kpa small,

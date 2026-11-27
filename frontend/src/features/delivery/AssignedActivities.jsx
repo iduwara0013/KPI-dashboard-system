@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight, ClipboardList, FolderTree, Target } from 'lucide-react';
+import { ChevronRight, ClipboardList, FolderOpen, FolderTree, Target } from 'lucide-react';
 /* LEGACY TASK-DIVISION icons (commented out per request — uncomment with breakdown button below to re-enable):
 import { Eye, Plus } from 'lucide-react';
 */
@@ -20,7 +20,7 @@ function Activity({ parent, weights, person, onAction, initiallyOpen }) {
     <ClipboardList size={18} /><div className="work-level-title"><small>ACTIVITY{parent.execution_mode === 'operational' ? ` · OPERATIONAL / SLA${parent.sla_hours ? ` (${parent.sla_hours}h)` : ''}` : ''}</small><h4>{parent.activity}</h4><span>{parent.execution_mode === 'operational' ? `Operational baseline · ${Number(parent.confirmed_progress)}% active` : `${parent.tasks.filter(task => task.status === 'approved').length} of ${parent.tasks.length} items approved`} · {parent.due_date ? `Due ${parent.due_date}` : 'No deadline'}</span></div>
     <div className="work-level-score"><strong>{pct(weights.activity)}</strong><small>within my assigned KPI</small></div><div className="work-level-score work-approved"><strong>{Number(parent.confirmed_progress)}%</strong><small>approved</small></div>
   </>}><div className="assigned-activity-body">
-    <div className="assigned-activity-actions"><span>{pct(weights.overall)} of my assigned work{parent.assigned_by_id ? ` · Assigned by ${person(parent.assigned_by_id)}` : ''}{parent.co_owner_ids?.length > 1 ? ` · Shared (${parent.co_owner_ids.map(person).join(', ')})` : ''}</span>{parent.valid && !parent.breakdown_locked && <button className="btn btn-secondary" onClick={() => onAction('activity-owner', parent)}>{parent.tasks.length ? 'Edit / share activity owner(s)' : 'Assign / share activity'}</button>}
+    <div className="assigned-activity-actions"><span>{pct(weights.overall)} of my assigned work{parent.assigned_by_id ? ` · Assigned by ${person(parent.assigned_by_id)}` : ''}{parent.co_owner_ids?.length > 1 ? ` · Shared (${parent.co_owner_ids.map(person).join(', ')})` : ''}</span><div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{parent.valid && <button type="button" className="btn btn-secondary" onClick={() => onAction('source-docs', parent)}><FolderOpen size={15} />Source docs</button>}{parent.valid && !parent.breakdown_locked && <button className="btn btn-secondary" onClick={() => onAction('activity-owner', parent)}>{parent.tasks.length ? 'Edit / share activity owner(s)' : 'Assign / share activity'}</button>}</div>
       {/* LEGACY TASK-DIVISION (commented out per request — uncomment to re-enable sub-task splitting / ongoing work items):
       <button className="btn btn-secondary" disabled={!parent.valid} onClick={() => onAction('breakdown', parent)}>{parent.breakdown_locked ? <Eye size={16} /> : <Plus size={16} />}{parent.tasks.some(task => task.work_points != null) ? 'Manage work items' : parent.breakdown_locked ? 'View tasks' : parent.tasks.length ? 'Edit task breakdown' : 'Create task breakdown'}</button>
       */}

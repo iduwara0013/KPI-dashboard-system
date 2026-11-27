@@ -347,6 +347,7 @@ class PerformancePlanController extends Controller
             DB::table('task_submissions')->whereIn('task_id', $taskIds)->delete();
             DB::table('service_incidents')->whereIn('blocked_task_id', $taskIds)->update(['blocked_task_id' => null]);
             DB::table('service_incidents')->whereIn('work_assignment_id', $assignmentIds)->update(['work_assignment_id' => null]);
+            DB::table('source_documents')->where('plan_id', $plan)->delete();
             DB::table('assignment_co_owners')->whereIn('work_assignment_id', $assignmentIds)->delete();
             DB::table('kpi_delegation_co_owners')->whereIn('kpi_delegation_id', $details['delegation_ids'])->delete();
             DB::table('delivery_tasks')->whereIn('assignment_id', $assignmentIds)->delete();

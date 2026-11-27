@@ -23,13 +23,15 @@ class HofWorkController extends Controller
 
     private function managers(int $owner, array $departments): array
     {
-        return DB::table('reporting_relationships as r')
+        sort($departments);
+
+        return WorkReadCache::remember('hof-managers:'.$owner.':'.implode(',', $departments), fn () => DB::table('reporting_relationships as r')
             ->join('department_memberships as m', function ($join): void {
                 $join->on('m.user_id', '=', 'r.user_id')->on('m.department_id', '=', 'r.department_id');
             })->join('users as u', 'u.id', '=', 'r.user_id')
             ->where('r.manager_id', $owner)->whereIn('r.department_id', $departments)
             ->where('m.responsibility', 'manager')->where('u.is_active', true)->where('u.system_role', 'member')
-            ->orderBy('u.name')->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'r.department_id'])->toArray();
+            ->orderBy('u.name')->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'r.department_id'])->toArray());
     }
 
     public function recipientRole(int $owner, int $recipient, int $department): ?string
@@ -37,39 +39,46 @@ class HofWorkController extends Controller
         if ($owner === $recipient) {
             return 'own';
         }
-        if (collect($this->managers($owner, [$department]))->contains(fn ($manager) => (int) $manager->id === $recipient)) {
-            return 'manager';
-        }
 
-        return collect($this->employees($owner, [$department]))->contains(fn ($employee) => (int) $employee->id === $recipient) ? 'employee' : null;
+        return WorkReadCache::remember('recipient-role:'.$owner.':'.$recipient.':'.$department, function () use ($owner, $recipient, $department): ?string {
+            if (collect($this->managers($owner, [$department]))->contains(fn ($manager) => (int) $manager->id === $recipient)) {
+                return 'manager';
+            }
+
+            return collect($this->employees($owner, [$department]))->contains(fn ($employee) => (int) $employee->id === $recipient) ? 'employee' : null;
+        });
     }
 
     public function employees(int $owner, array $departments): array
     {
-        $members = DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
-            ->whereIn('m.department_id', $departments)->where('u.is_active', true)->where('u.system_role', 'member')
-            ->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'm.department_id', 'm.responsibility']);
-        $edges = DB::table('reporting_relationships')->whereIn('department_id', $departments)->get();
-        $result = [];
-        foreach ($departments as $department) {
-            $reachable = [$owner];
-            do {
-                $before = count($reachable);
-                foreach ($edges->where('department_id', $department) as $edge) {
-                    if (in_array((int) $edge->manager_id, $reachable, true) && $members->contains(fn ($member) => (int) $member->id === (int) $edge->user_id && (int) $member->department_id === $department)) {
-                        $reachable[] = (int) $edge->user_id;
+        sort($departments);
+
+        return WorkReadCache::remember('hof-employees:'.$owner.':'.implode(',', $departments), function () use ($owner, $departments): array {
+            $members = DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
+                ->whereIn('m.department_id', $departments)->where('u.is_active', true)->where('u.system_role', 'member')
+                ->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'm.department_id', 'm.responsibility']);
+            $edges = DB::table('reporting_relationships')->whereIn('department_id', $departments)->get();
+            $result = [];
+            foreach ($departments as $department) {
+                $reachable = [$owner];
+                do {
+                    $before = count($reachable);
+                    foreach ($edges->where('department_id', $department) as $edge) {
+                        if (in_array((int) $edge->manager_id, $reachable, true) && $members->contains(fn ($member) => (int) $member->id === (int) $edge->user_id && (int) $member->department_id === $department)) {
+                            $reachable[] = (int) $edge->user_id;
+                        }
+                    }
+                    $reachable = array_values(array_unique($reachable));
+                } while (count($reachable) > $before);
+                foreach ($members->where('department_id', $department)->where('responsibility', 'employee') as $member) {
+                    if ((int) $member->id !== $owner && in_array((int) $member->id, $reachable, true)) {
+                        $result[] = $member;
                     }
                 }
-                $reachable = array_values(array_unique($reachable));
-            } while (count($reachable) > $before);
-            foreach ($members->where('department_id', $department)->where('responsibility', 'employee') as $member) {
-                if ((int) $member->id !== $owner && in_array((int) $member->id, $reachable, true)) {
-                    $result[] = $member;
-                }
             }
-        }
 
-        return $result;
+            return $result;
+        });
     }
 
     public function activities(object $plan): array
