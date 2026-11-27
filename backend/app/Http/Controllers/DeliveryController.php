@@ -42,25 +42,12 @@ class DeliveryController extends Controller
 
     private function membership(int $user, int $department, string $role): bool
     {
-        return WorkReadCache::remember('membership:'.$user.':'.$department.':'.$role, fn () => $this->membershipResult($user, $department, $role));
-    }
-
-    private function membershipResult(int $user, int $department, string $role): bool
-    {
-        return DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
-            ->join('departments as d', 'd.id', '=', 'm.department_id')
-            ->where('m.user_id', $user)->where('m.department_id', $department)->where('m.responsibility', $role)
-            ->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->exists();
+        return WorkReadCache::hasActiveRole($user, $department, $role);
     }
 
     private function reports(int $user, int $manager, int $department): bool
     {
-        return WorkReadCache::remember('reports:'.$user.':'.$manager.':'.$department, fn () => $this->reportsResult($user, $manager, $department));
-    }
-
-    private function reportsResult(int $user, int $manager, int $department): bool
-    {
-        return DB::table('reporting_relationships')->where('user_id', $user)->where('manager_id', $manager)->where('department_id', $department)->exists();
+        return WorkReadCache::reports($user, $manager, $department);
     }
 
     public function employeeEligible(int $user, object $assignment, ?int $taskManagerId = null): bool
@@ -72,10 +59,10 @@ class DeliveryController extends Controller
         if ($this->activeMember($user, $dept) && $this->reports($user, (int) $assignment->assignee_id, $dept)) {
             return true;
         }
-        $coOwners = WorkReadCache::remember('co-owners:assignment:'.$assignment->id, fn () => DB::table('assignment_co_owners')
-            ->where('work_assignment_id', $assignment->id)
+        $coOwnersByAsgn = WorkReadCache::remember('shared:assignment-co-owners:scope-assignment', fn () => WorkReadCache::assignmentCoOwners()
             ->where('scope', 'assignment')
-            ->get(['user_id', 'recipient_role']));
+            ->groupBy('work_assignment_id'));
+        $coOwners = $coOwnersByAsgn->get($assignment->id) ?? collect();
         if (in_array($assignment->recipient_role, ['employee', 'own'], true)
             && $coOwners->contains(fn ($row) => (int) $row->user_id === $user)) {
             return app(HofWorkController::class)->recipientRole((int) $assignment->owner_id, $user, $dept) !== null;
@@ -91,15 +78,7 @@ class DeliveryController extends Controller
 
     private function activeMember(int $user, int $department): bool
     {
-        return WorkReadCache::remember('member:'.$user.':'.$department, fn () => $this->activeMemberResult($user, $department));
-    }
-
-    private function activeMemberResult(int $user, int $department): bool
-    {
-        return DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
-            ->join('departments as d', 'd.id', '=', 'm.department_id')
-            ->where('m.user_id', $user)->where('m.department_id', $department)->whereIn('m.responsibility', ['hof', 'manager', 'employee'])
-            ->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->exists();
+        return WorkReadCache::isActiveMember($user, $department);
     }
 
     public function taskEligible(object $task, object $assignment): bool
@@ -121,7 +100,7 @@ class DeliveryController extends Controller
 
             return $this->employeeEligible((int) $task->assignee_id, $assignment, (int) $task->manager_id);
         }
-        $allActive = WorkReadCache::remember('delivery-tasks:active-by-id', fn () => DB::table('delivery_tasks')->where('is_active', true)->get()->keyBy('id'));
+        $allActive = WorkReadCache::activeTasksById();
         $parent = $allActive->get($task->parent_task_id) ?? DB::table('delivery_tasks')->find($task->parent_task_id);
 
         return $parent && (int) $parent->id < (int) $task->id
@@ -160,11 +139,7 @@ class DeliveryController extends Controller
             && $assignment->source_signature === $activity['source_signature'];
         $activeTasks = collect();
         if ($valid) {
-            $tasksByAsgn = WorkReadCache::remember('delivery-tasks:full-active-by-plan:'.$assignment->plan_id, fn () => DB::table('delivery_tasks as t')
-                ->join('work_assignments as wa', 'wa.id', '=', 't.assignment_id')
-                ->where('wa.plan_id', $assignment->plan_id)->where('t.is_active', true)
-                ->orderBy('t.id')->get(['t.*'])->groupBy('assignment_id'));
-            $activeTasks = ($tasksByAsgn->get($assignment->id) ?? collect())
+            $activeTasks = (WorkReadCache::activeTasksByAssignment()->get($assignment->id) ?? collect())
                 ->filter(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation);
             $valid = ! $activeTasks->contains(fn ($task) => ! $this->taskEligible($task, $assignment));
             $valid = $valid && app(KpiHandoffController::class)->activityEligible($assignment);
@@ -221,24 +196,26 @@ class DeliveryController extends Controller
         $delegatedKpis = app(KpiAssignmentController::class)->forRecipient($user);
         $handoffTasks = collect($delegatedKpis)->filter(fn ($kpi) => $kpi['handoff_kind'] === 'handoff')
             ->flatMap(fn ($kpi) => array_map(fn ($row) => ['task_id' => $row['handoff_task_id'], 'link_key' => $kpi['link_key'], 'valid' => $kpi['valid']], $kpi['activities']))->keyBy('task_id');
-        $coAssignmentIds = DB::table('assignment_co_owners')->where('user_id', $user)->pluck('work_assignment_id')->all();
-        $candidateIds = DB::table('delivery_tasks')->where('is_active', true)
-            ->where(fn ($query) => $query->where('assignee_id', $user)->orWhere('reviewer_id', $user))->pluck('assignment_id');
-        $assignments = DB::table('work_assignments')->where(fn ($query) => $query->where('assignee_id', $user)->orWhereIn('id', $candidateIds)->when($coAssignmentIds !== [], fn ($q) => $q->orWhereIn('id', $coAssignmentIds)))->get();
-        $allCoOwnersByAsgn = $assignments->isEmpty() ? collect() : DB::table('assignment_co_owners')
-            ->whereIn('work_assignment_id', $assignments->pluck('id'))
-            ->orderBy('id')
-            ->get()
-            ->groupBy('work_assignment_id');
-        $preloadedTasksByAsgn = $assignments->isEmpty() ? collect() : DB::table('delivery_tasks')
-            ->whereIn('assignment_id', $assignments->pluck('id'))->where('is_active', true)
-            ->orderBy('id')->get()->groupBy('assignment_id');
-        $preloadedTaskIds = $preloadedTasksByAsgn->flatten(1)->pluck('id')->all();
-        $preloadedSubsByTask = $preloadedTaskIds === [] ? collect() : DB::table('task_submissions')
-            ->whereIn('task_id', $preloadedTaskIds)->orderByDesc('id')->get()->groupBy('task_id');
-        $preloadedHandoffTaskIds = $preloadedTaskIds === [] ? collect() : DB::table('kpi_handoff_activities')
-            ->whereIn('task_id', $preloadedTaskIds)->pluck('task_id')->map(fn ($id) => (int) $id)->flip();
-        $hasReportsDepts = DB::table('reporting_relationships')->where('manager_id', $user)->distinct()->pluck('department_id')->map(fn ($id) => (int) $id)->flip();
+        $allCoOwners = WorkReadCache::assignmentCoOwners();
+        $coAssignmentIds = $allCoOwners->where('user_id', $user)->pluck('work_assignment_id')->map(fn ($id) => (int) $id)->unique()->all();
+        $allTasksByAsgn = WorkReadCache::activeTasksByAssignment();
+        $candidateIds = $allTasksByAsgn->flatten(1)
+            ->filter(fn ($t) => (int) $t->assignee_id === $user || (int) $t->reviewer_id === $user)
+            ->pluck('assignment_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->all();
+        $allAssignments = WorkReadCache::remember('alloc:work-assignments-by-id', fn () => DB::table('work_assignments')->get()->keyBy('id'));
+        $assignments = $allAssignments->filter(fn ($a) => (int) $a->assignee_id === $user
+            || in_array((int) $a->id, $candidateIds, true)
+            || in_array((int) $a->id, $coAssignmentIds, true))->values();
+        $allCoOwnersByAsgn = $allCoOwners->groupBy('work_assignment_id');
+        $preloadedTasksByAsgn = $allTasksByAsgn->map(fn ($group) => $group->sortBy('id')->values());
+        $preloadedTaskIds = $assignments->flatMap(fn ($a) => ($preloadedTasksByAsgn->get($a->id) ?? collect())->pluck('id'))->all();
+        $preloadedSubsByTask = WorkReadCache::submissionsByTask();
+        $preloadedHandoffTaskIds = $preloadedTaskIds === [] ? collect() : WorkReadCache::remember('delivery:handoff-task-ids', fn () => DB::table('kpi_handoff_activities')
+            ->pluck('task_id')->map(fn ($id) => (int) $id)->flip());
+        $hasReportsDepts = WorkReadCache::reportingEdges()->where('manager_id', $user)->pluck('department_id')->map(fn ($id) => (int) $id)->unique()->flip();
         foreach ($assignments as $assignment) {
             $context = $this->context($assignment);
             $activity = $context['activity'];
@@ -356,14 +333,16 @@ class DeliveryController extends Controller
         })->join('users as u', 'u.id', '=', 'r.user_id')->join('departments as d', 'd.id', '=', 'r.department_id')
             ->where('r.manager_id', $user)->whereIn('m.responsibility', ['hof', 'manager', 'employee'])->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)
             ->orderBy('u.name')->get(['u.id', 'u.name', 'u.employee_number', 'u.designation', 'r.department_id', 'm.responsibility']);
-        $rawSubmissions = DB::table('task_submissions')->whereIn('task_id', array_unique($taskIds))->orderByDesc('id')->get();
+        $uniqueTaskIds = array_unique($taskIds);
+        $rawSubmissions = collect($uniqueTaskIds)->flatMap(fn ($tid) => $preloadedSubsByTask->get($tid) ?? collect())->sortByDesc('id')->values();
         $submissionAttachments = EvidenceAttachmentController::forItems('task_submission', $rawSubmissions->pluck('id')->map(fn ($id) => (int) $id)->all());
         $submissions = $rawSubmissions->map(function ($submission) use ($submissionAttachments) {
-            $submission->retain_timeliness = (bool) $submission->retain_timeliness;
-            $submission->approved_score = $submission->approved_score !== null ? (float) $submission->approved_score : null;
-            $submission->attachments = $submissionAttachments[(int) $submission->id] ?? [];
+            $copy = clone $submission;
+            $copy->retain_timeliness = (bool) $copy->retain_timeliness;
+            $copy->approved_score = $copy->approved_score !== null ? (float) $copy->approved_score : null;
+            $copy->attachments = $submissionAttachments[(int) $copy->id] ?? [];
 
-            return $submission;
+            return $copy;
         });
         $blockedByTask = $taskIds === [] ? collect() : DB::table('service_incidents as i')
             ->join('departments as d', 'd.id', '=', 'i.responsible_department_id')

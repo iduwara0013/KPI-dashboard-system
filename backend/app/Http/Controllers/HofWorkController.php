@@ -132,26 +132,19 @@ class HofWorkController extends Controller
         $departments = $this->departments($request);
         $owner = $request->user()->id;
         $managers = $this->managers($owner, $departments);
-        $assignments = DB::table('work_assignments')->where('owner_id', $owner)->get();
-        $delegations = DB::table('kpi_delegations')->where('owner_id', $owner)->get();
-        $asgnCoOwners = $assignments->isEmpty() ? collect() : DB::table('assignment_co_owners')
-            ->whereIn('work_assignment_id', $assignments->pluck('id'))
+        $allAssignments = WorkReadCache::remember('alloc:work-assignments-by-id', fn () => DB::table('work_assignments')->get()->keyBy('id'));
+        $assignments = $allAssignments->filter(fn ($a) => (int) $a->owner_id === $owner)->values();
+        $allDelegations = WorkReadCache::remember('kpi-delegations:all', fn () => DB::table('kpi_delegations')->get());
+        $delegations = $allDelegations->filter(fn ($d) => (int) $d->owner_id === $owner)->values();
+        $asgnCoOwners = WorkReadCache::remember('shared:assignment-co-owners:scope-assignment', fn () => WorkReadCache::assignmentCoOwners()
             ->where('scope', 'assignment')
+            ->groupBy('work_assignment_id'));
+        $asgnRootTasks = WorkReadCache::activeTasksByAssignment()
+            ->map(fn ($group) => $group->whereNull('parent_task_id')->sortBy('id')->values());
+        $kpiCoOwners = $delegations->isEmpty() ? collect() : WorkReadCache::remember('kpi-del-co-owners:all', fn () => DB::table('kpi_delegation_co_owners')
             ->orderBy('id')
             ->get()
-            ->groupBy('work_assignment_id');
-        $asgnRootTasks = $assignments->isEmpty() ? collect() : DB::table('delivery_tasks')
-            ->whereIn('assignment_id', $assignments->pluck('id'))
-            ->where('is_active', true)
-            ->whereNull('parent_task_id')
-            ->orderBy('id')
-            ->get()
-            ->groupBy('assignment_id');
-        $kpiCoOwners = $delegations->isEmpty() ? collect() : DB::table('kpi_delegation_co_owners')
-            ->whereIn('kpi_delegation_id', $delegations->pluck('id'))
-            ->orderBy('id')
-            ->get()
-            ->groupBy('kpi_delegation_id');
+            ->groupBy('kpi_delegation_id'));
         foreach ($delegations as $del) {
             $ids = ($kpiCoOwners->get($del->id) ?? collect())->pluck('user_id')->map(fn ($id) => (int) $id)->all();
             $del->co_owner_ids = array_values(array_unique([(int) $del->assignee_id, ...$ids]));
@@ -163,7 +156,8 @@ class HofWorkController extends Controller
                 if (! in_array($activity['department_id'], $departments, true)) {
                     continue;
                 }
-                $assignment = $assignments->first(fn ($row) => (int) $row->plan_id === $activity['plan_id'] && $row->activity_code === $activity['activity_code']);
+                $rawAssignment = $assignments->first(fn ($row) => (int) $row->plan_id === $activity['plan_id'] && $row->activity_code === $activity['activity_code']);
+                $assignment = $rawAssignment ? clone $rawAssignment : null;
                 if ($assignment) {
                     $seen[] = (int) $assignment->id;
                     $assignment->reported_progress = (float) $assignment->reported_progress;

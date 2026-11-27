@@ -1,4 +1,3 @@
-import ExtraWorkWorkspace from './ExtraWorkWorkspace.jsx';
 import Timeliness from '../../components/Timeliness.jsx';
 import { same, statuses, editable } from './deliveryFormat.js';
 import AssignedActivities from './AssignedActivities.jsx';
@@ -13,24 +12,27 @@ import SubmissionHistory from './SubmissionHistory.jsx';
 import PersonalPlanWork from './PersonalPlanWork.jsx';
 import './personal-plan-work.css';
 import DashboardCharts from '../../components/DashboardCharts.jsx';
-import OrganizationChart from '../organization/OrganizationChart.jsx';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, ClipboardList, FileCheck2, FileDown, FolderOpen, LayoutDashboard, LoaderCircle, LogOut, Menu, Monitor, Network, Send, Target, UserCheck, Users, X } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { InfoDetails, Avatar, Brand, Empty, ErrorBox, Modal, RouteLink } from '../../components/ui.jsx';
 import '../planning/planning.css';
 import './delivery.css';
-import PersonalAllocationWorkspace from '../allocations/PersonalAllocationWorkspace.jsx';
-import MonthlyKpiWorkspace from '../kpi/MonthlyKpiWorkspace.jsx';
-import ScorecardModal from '../scorecard/ScorecardModal.jsx';
-import IncidentWorkspace from '../incidents/IncidentWorkspace.jsx';
-import EvaluationDocumentsWorkspace from '../documents/EvaluationDocumentsWorkspace.jsx';
-import SourceDocumentUploadModal from '../documents/SourceDocumentUploadModal.jsx';
 import { defaultDeliveryPage, workspacePath } from '../../app/workspaceRoutes.js';
 import '../allocations/allocations.css';
 import WorkFocus from '../../components/WorkFocus.jsx';
 
+const ExtraWorkWorkspace = lazy(() => import('./ExtraWorkWorkspace.jsx'));
+const OrganizationChart = lazy(() => import('../organization/OrganizationChart.jsx'));
+const PersonalAllocationWorkspace = lazy(() => import('../allocations/PersonalAllocationWorkspace.jsx'));
+const MonthlyKpiWorkspace = lazy(() => import('../kpi/MonthlyKpiWorkspace.jsx'));
+const ScorecardModal = lazy(() => import('../scorecard/ScorecardModal.jsx'));
+const IncidentWorkspace = lazy(() => import('../incidents/IncidentWorkspace.jsx'));
+const EvaluationDocumentsWorkspace = lazy(() => import('../documents/EvaluationDocumentsWorkspace.jsx'));
+const SourceDocumentUploadModal = lazy(() => import('../documents/SourceDocumentUploadModal.jsx'));
+
 const empty = { managed: [], tasks: [], reviews: [], people: [], employees: [], departments: [], submissions: [], roles: [], delegated_kpis: [], planned_work: [], plan_reviewers: [] };
+const viewFallback = <div className="content-loading"><LoaderCircle className="spin" /><p>Loading view…</p></div>;
 
 
 export default function DeliveryWorkspace({ session, onSession, page, onPage, onHof, notificationTarget, embedded = false }) {
@@ -38,6 +40,7 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
   const [data, setData] = useState(empty), [loading, setLoading] = useState(true), [error, setError] = useState(null);
   const [mobile, setMobile] = useState(false), [year, setYear] = useState('all'), [query, setQuery] = useState(''), [status, setStatus] = useState('all');
   const [modal, setModal] = useState(null), [toast, setToast] = useState(''), [scorecard, setScorecard] = useState(null), [sourceDocsTarget, setSourceDocsTarget] = useState(null);
+  const [chartOpen, setChartOpen] = useState(false);
   async function refresh() {
     try { const result = await request('/delivery/workspace'); setData(result); setError(null); return result; }
     catch (err) { setError(err); if (err.status === 401) onSession(null); }
@@ -110,7 +113,7 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
       {onHof && <><div className="workspace-nav-divider" /><RouteLink className="nav-item workspace-utility-link" href="/hof/overview" onNavigate={onHof}><ArrowLeft size={18} /><span>HOF dashboard</span></RouteLink></>}<div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><CheckCircle2 size={23} /></span><strong>Work. Review. Deliver.</strong><p>Manage your tasks in My work. Approve team submissions in Team & reviews.</p></div><div className="sidebar-user"><Avatar name={session.name} small /><span><strong>{session.name}</strong><small>{manager ? 'Manager' : onHof ? 'Head of function' : 'Employee'}</small></span><button className="icon-button" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button></div></div></aside>
     </>}
     <div className={embedded ? 'delivery-embedded-content' : 'workspace'}>{!embedded && <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu size={22} /></button><span>CPSTL</span><ChevronRight size={14} /><strong>Task delivery</strong></div><div className="topbar-right"><button className="text-button" onClick={refresh}>Refresh</button><Avatar name={session.name} small /></div></header>}<Content className={embedded ? 'delivery-embedded-main' : undefined}>
-      {page === 'documents' ? <EvaluationDocumentsWorkspace session={session} embedded /> : page === 'incidents' ? <IncidentWorkspace session={session} embedded /> : page === 'extra' ? <ExtraWorkWorkspace title="My work" session={session} plannedHref="/delivery/tasks" notificationTarget={notificationTarget} /> : ['personal', 'results'].includes(page) ? (page === 'personal' ? <PersonalAllocationWorkspace session={session} embedded navigationGuard={allocationGuard} onBack={() => navigate(defaultDeliveryPage(session))} /> : <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} />) : <>
+      {page === 'documents' ? <Suspense fallback={viewFallback}><EvaluationDocumentsWorkspace session={session} embedded /></Suspense> : page === 'incidents' ? <Suspense fallback={viewFallback}><IncidentWorkspace session={session} embedded /></Suspense> : page === 'extra' ? <Suspense fallback={viewFallback}><ExtraWorkWorkspace title="My work" session={session} plannedHref="/delivery/tasks" notificationTarget={notificationTarget} /></Suspense> : ['personal', 'results'].includes(page) ? <Suspense fallback={viewFallback}>{page === 'personal' ? <PersonalAllocationWorkspace session={session} embedded navigationGuard={allocationGuard} onBack={() => navigate(defaultDeliveryPage(session))} /> : <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} />}</Suspense> : <>
       <div className="page-heading page-heading-compact delivery-page-heading"><div><h1>{heading}</h1></div><div className="heading-actions">{!embedded && <button type="button" className="btn btn-secondary" onClick={() => setScorecard({ id: session.id, name: session.name })}><FileDown size={16} />Scorecard PDF</button>}{embedded && <button className="btn btn-secondary" disabled={loading} onClick={refresh}>Refresh reviews</button>}</div></div>
       {error && <div className="load-error"><ErrorBox error={error} /><button className="btn btn-secondary" onClick={refresh}>Retry</button></div>}
       {!embedded && workPages.includes(page) && <nav className="workspace-section-tabs" aria-label="Work category"><span className="is-active">Planned work</span><RouteLink href="/delivery/extra" onNavigate={() => navigate('extra')}>Extra work</RouteLink></nav>}
@@ -121,7 +124,7 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
           <article className="delivery-summary-detail"><span className="delivery-summary-icon"><ClipboardList size={21} /></span><small>MY RESPONSIBILITIES</small><strong>{personalScore.responsibility_count}</strong><p>Assigned responsibilities</p></article>
           <article className="delivery-summary-detail delivery-summary-allocation"><span className="delivery-summary-icon"><Target size={21} /></span><small>PERSONAL ALLOCATION</small><strong>100<span>%</span></strong><p>Share of assigned work</p></article>
         </section>}<div className="delivery-filters"><span className="delivery-filter-label"><ClipboardList size={16} />Find your work</span><input aria-label="Search delivery work" placeholder="Search tasks, activities or people…" value={query} onChange={e => setQuery(e.target.value)} /><select aria-label="Delivery year" value={year} onChange={e => setYear(e.target.value)}><option value="all">All years</option>{years.map(value => <option key={value}>{value}</option>)}</select>{page === 'tasks' && <select aria-label="Task status" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All task statuses</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>}</div>
-        {page === 'overview' && <WorkFocus items={focusItems} subtitle={"Review requests, changes needed and your next delivery deadlines"} />}{page === 'overview' && <><DashboardCharts showProgressValues title={manager ? 'Manager delivery analytics' : 'My task analytics'} records={manager ? activities.map(r => ({ id: r.id, label: r.activity, group: department(r.department_id), status: !r.valid ? 'Review assignment' : Number(r.confirmed_progress) === 100 ? 'Approved' : Number(r.reported_progress) > 0 ? 'In progress' : 'Assigned', approved: r.valid ? Number(r.confirmed_progress) : 0, reported: Number(r.reported_progress) })) : tasks.map(t => ({ id: t.id, label: t.title, group: department(t.parent.department_id), status: statuses[t.status], reported: Number(t.reported_progress), approved: Number(t.confirmed_progress || 0) }))} /><details className="reporting-details"><summary><Network size={19} /><span><strong>My reporting connections</strong><small>Explore your team, designations and reporting managers</small></span><ChevronRight size={18} /></summary><OrganizationChart /></details></>}
+        {page === 'overview' && <WorkFocus items={focusItems} subtitle={"Review requests, changes needed and your next delivery deadlines"} />}{page === 'overview' && <><DashboardCharts showProgressValues title={manager ? 'Manager delivery analytics' : 'My task analytics'} records={manager ? activities.map(r => ({ id: r.id, label: r.activity, group: department(r.department_id), status: !r.valid ? 'Review assignment' : Number(r.confirmed_progress) === 100 ? 'Approved' : Number(r.reported_progress) > 0 ? 'In progress' : 'Assigned', approved: r.valid ? Number(r.confirmed_progress) : 0, reported: Number(r.reported_progress) })) : tasks.map(t => ({ id: t.id, label: t.title, group: department(t.parent.department_id), status: statuses[t.status], reported: Number(t.reported_progress), approved: Number(t.confirmed_progress || 0) }))} /><details className="reporting-details" onToggle={e => setChartOpen(e.currentTarget.open)}><summary><Network size={19} /><span><strong>My reporting connections</strong><small>Explore your team, designations and reporting managers</small></span><ChevronRight size={18} /></summary>{chartOpen && <Suspense fallback={viewFallback}><OrganizationChart /></Suspense>}</details></>}
         {page === 'tasks' && <PersonalPlanWork rows={(data.planned_work || []).filter(match)} reviewers={data.plan_reviewers || []} onSaved={saved} />}
         {page === 'overview' ? <DeliveryShortcuts manager={manager} tasks={tasks} activities={activities} reviews={reviews} showTeam={showTeam} onNavigate={navigate} /> : page === 'kpis' ? <KpiResponsibilities rows={data.delegated_kpis.filter(match)} person={person} department={department} onWork={navigate} onPersonal={() => navigate('personal')} onForward={kpi => setModal({ kind: 'forward', kpi })} /> : page === 'activities' ? <AssignedActivities rows={activities} allRows={data.managed} delegatedKpis={data.delegated_kpis} person={person} department={department} query={query.trim()} onAction={(kind, parent, task) => {
           if (kind === 'source-docs') setSourceDocsTarget({ workAssignmentId: parent.work_assignment_id ?? parent.id, taskId: parent.task_branch ? parent.id : null, activityTitle: parent.activity });
@@ -137,8 +140,8 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
       {!embedded && <footer className="workspace-footer"><span>CPSTL Performance Management</span><span>Ceylon Petroleum Storage Terminals Limited</span></footer>}
     </Content></div>
     {modal && <Modal className="delivery-modal" icon={modal.kind === 'breakdown' ? Users : modal.kind === 'progress' ? Target : modal.kind === 'submit' ? Send : modal.kind === 'review' ? FileCheck2 : ClipboardList} title={modal.kind === 'activity-owner' ? 'Assign activity' : modal.kind === 'forward' ? (modal.kpi?.forwarded_handoff_id ? 'Edit KPI assignment' : 'Assign full KPI') : modal.kind === 'breakdown' ? 'Activity task breakdown' : modal.kind === 'deadline' ? 'Approve deadline extension' : modal.kind === 'progress' ? 'Update reported progress' : modal.kind === 'submit' ? 'Submit completed work' : modal.kind === 'review' ? 'Review task submission' : 'Evidence & review history'} subtitle={modal.kpi?.kpi_title || modal.parent?.activity || modal.task?.title} onClose={() => setModal(null)}>{modal.kind === 'activity-owner' ? <ActivityAssignmentForm parent={modal.parent} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'forward' ? <KpiHandoffForm kpi={modal.kpi} people={data.employees} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'breakdown' ? <BreakdownForm parent={modal.parent} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'history' ? <><SubmissionHistory rows={submissionsFor(modal.task)} person={person} /><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setModal(null)}>Close</button></div></> : <TaskAction kind={modal.kind} task={modal.task} submissions={submissionsFor(modal.task)} person={person} onClose={() => setModal(null)} onSaved={saved} />}</Modal>}
-    {scorecard && <ScorecardModal ownerId={Number(scorecard.id)} ownerName={scorecard.name} initialYear={personalYear || new Date().getFullYear()} onClose={() => setScorecard(null)} />}
-    {sourceDocsTarget && <SourceDocumentUploadModal workAssignmentId={sourceDocsTarget.workAssignmentId} taskId={sourceDocsTarget.taskId} activityTitle={sourceDocsTarget.activityTitle} onClose={() => setSourceDocsTarget(null)} onUploaded={msg => setToast(msg || 'Source documents updated.')} />}
+    {scorecard && <Suspense fallback={null}><ScorecardModal ownerId={Number(scorecard.id)} ownerName={scorecard.name} initialYear={personalYear || new Date().getFullYear()} onClose={() => setScorecard(null)} /></Suspense>}
+    {sourceDocsTarget && <Suspense fallback={null}><SourceDocumentUploadModal workAssignmentId={sourceDocsTarget.workAssignmentId} taskId={sourceDocsTarget.taskId} activityTitle={sourceDocsTarget.activityTitle} onClose={() => setSourceDocsTarget(null)} onUploaded={msg => setToast(msg || 'Source documents updated.')} /></Suspense>}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
   </div>;
 }

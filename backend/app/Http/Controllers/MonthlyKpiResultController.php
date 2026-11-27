@@ -213,8 +213,7 @@ class MonthlyKpiResultController extends Controller
             $hof = (int) $plan->owner_id;
             $activeHof = $activeHofDepartments->contains($kpi['department_id']);
             $delegation = $kpi['delegation'];
-            $activeOwner = DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')->join('departments as d', 'd.id', '=', 'm.department_id')
-                ->where('m.user_id', $hof)->where('m.department_id', $kpi['department_id'])->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->exists();
+            $activeOwner = WorkReadCache::isActiveMember($hof, (int) $kpi['department_id']);
             $reporter = $activeOwner && (! $delegation || $kpi['valid']) ? (int) ($delegation->assignee_id ?? $hof) : null;
             $reviewer = $reporter !== null && $reporter !== $hof ? $hof : null;
             if (! $activeHof && $reporter === $hof) {

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Controllers\WorkReadCache;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
@@ -18,15 +19,15 @@ class RequirePlanningAccess
 
     public static function departmentIds(User $user): Collection
     {
-        return DB::table('department_memberships as m')->join('departments as d', 'd.id', '=', 'm.department_id')
-            ->where('m.user_id', $user->id)->where('d.is_active', true)->pluck('m.department_id')->map(fn ($id) => (int) $id);
+        return WorkReadCache::remember('planning:dept-ids:'.$user->id, fn () => DB::table('department_memberships as m')->join('departments as d', 'd.id', '=', 'm.department_id')
+            ->where('m.user_id', $user->id)->where('d.is_active', true)->pluck('m.department_id')->map(fn ($id) => (int) $id));
     }
 
     public static function ownerIds(User $user): Collection
     {
-        return DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
+        return WorkReadCache::remember('planning:owner-ids:'.$user->id, fn () => DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
             ->whereIn('m.department_id', self::departmentIds($user))->where('u.is_active', true)->where('u.system_role', 'member')
-            ->distinct()->pluck('m.user_id')->map(fn ($id) => (int) $id);
+            ->distinct()->pluck('m.user_id')->map(fn ($id) => (int) $id));
     }
 
     public static function documentInScope(User $user, array $document): bool

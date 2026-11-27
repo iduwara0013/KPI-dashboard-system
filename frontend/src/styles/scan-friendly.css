@@ -32,6 +32,12 @@
 .task-card .info-details { margin: 16px 0 0; }
 .task-card .info-details-body .task-card-notes { padding: 0; border: 0; background: none; }
 .mixed-kpi-card > div:first-child { flex: 1; min-width: 0; }
+.mixed-kpi-card h3,
+.hof-assignment-source p,
+.plan-work-link strong,
+.monthly-kpi-table td:first-child > strong,
+.modal-head p,
+.breakdown-kpi h3 { white-space: pre-line; }
 .mixed-kpi-card .info-details { width: 100%; }
 .mixed-kpi-card .mixed-kpi-action > .badge { font-size: 16px; font-weight: 700; }
 .delivery-parent-progress .delivery-progress strong,

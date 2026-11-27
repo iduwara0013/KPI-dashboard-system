@@ -32,12 +32,13 @@ export default function NotificationCenter({ user, paused, onOpen, locationKey }
   const [items, setItems] = useState([]), [unread, setUnread] = useState(0), [next, setNext] = useState(null);
   const [view, setView] = useState('all'), [category, setCategory] = useState('all');
   const [error, setError] = useState(null), [busy, setBusy] = useState(false), [working, setWorking] = useState(false);
-  const mounted = useRef(false), ticket = useRef(0), list = useRef(null), inFlight = useRef(false), loadedCount = useRef(0);
+  const mounted = useRef(false), ticket = useRef(0), list = useRef(null), inFlight = useRef(false), loadedCount = useRef(0), lastFetchAt = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; ticket.current++; }; }, []);
   useEffect(() => { setAnchor(document.querySelector('.topbar-right')); }, [locationKey]);
   const refresh = useCallback(async (before = null, quiet = false) => {
     const current = ++ticket.current;
     inFlight.current = true;
+    lastFetchAt.current = Date.now();
     if (!quiet) setBusy(true);
     try {
       const params = new URLSearchParams({ view, category, limit: String(before ? 30 : notificationPageSize(loadedCount.current)) });
@@ -64,9 +65,10 @@ export default function NotificationCenter({ user, paused, onOpen, locationKey }
     loadedCount.current = 0; setItems([]); setNext(null); refresh();
     if (list.current) list.current.scrollTop = 0;
     const poll = () => { if (document.visibilityState === 'visible' && !inFlight.current) refresh(null, true); };
+    const onFocus = () => { if (Date.now() - lastFetchAt.current >= 15000) poll(); };
     const timer = setInterval(poll, 30000);
-    window.addEventListener('focus', poll);
-    return () => { clearInterval(timer); window.removeEventListener('focus', poll); };
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(timer); window.removeEventListener('focus', onFocus); };
   }, [paused, refresh]);
   async function mark(item, navigate = false) {
     if (working || paused) return;

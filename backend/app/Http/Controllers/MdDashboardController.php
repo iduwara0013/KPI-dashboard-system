@@ -28,11 +28,14 @@ class MdDashboardController extends Controller
     {
         $people = DB::table('users')->get(['id', 'name', 'designation'])->keyBy('id');
         $rows = [];
+        $tasksByAsgn = WorkReadCache::activeTasksByAssignment();
         foreach (DB::table('performance_plans')->where('year', $year)->when($owner, fn ($query) => $query->where('owner_id', $owner))->whereNotNull('published_revision')->get() as $plan) {
             foreach (app(KpiAssignmentController::class)->rowsForPlan($plan) as $row) {
                 $assignment = $row['assignment'];
                 $valid = $assignment && app(DeliveryController::class)->context($assignment)['valid'];
-                $tasks = $assignment ? DB::table('delivery_tasks')->where('assignment_id', $assignment->id)->where('generation', $assignment->delivery_generation)->where('is_active', true)->get() : collect();
+                $tasks = $assignment
+                    ? ($tasksByAsgn->get($assignment->id) ?? collect())->filter(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation)->values()
+                    : collect();
                 $ready = $tasks->isNotEmpty() && abs($tasks->whereNull('parent_task_id')->sum('weight') - 1) < 0.00005
                     && ! $tasks->contains(fn ($task) => ! app(DeliveryController::class)->taskEligible($task, $assignment));
                 $approved = $valid && $ready ? (float) $assignment->confirmed_progress : 0;

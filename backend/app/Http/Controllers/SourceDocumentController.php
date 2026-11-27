@@ -23,7 +23,7 @@ class SourceDocumentController extends Controller
         if ($actorId === $subjectUserId) {
             return true;
         }
-        $edges = WorkReadCache::remember('reporting-edges:all', fn () => DB::table('reporting_relationships')->get(['user_id', 'manager_id']));
+        $edges = WorkReadCache::reportingEdges();
         $byUser = $edges->groupBy('user_id');
         $queue = [$subjectUserId];
         $visited = [$subjectUserId => true];
@@ -53,7 +53,7 @@ class SourceDocumentController extends Controller
     /** Return all user IDs below $actorId in reporting_relationships, mapped to 'direct_report' | 'team_member'. */
     private function subordinateRoles(int $actorId): array
     {
-        $edges = WorkReadCache::remember('reporting-edges:all', fn () => DB::table('reporting_relationships')->get(['user_id', 'manager_id']));
+        $edges = WorkReadCache::reportingEdges();
         $byManager = $edges->groupBy('manager_id');
         $roles = [];
         $queue = [[$actorId, 0]];

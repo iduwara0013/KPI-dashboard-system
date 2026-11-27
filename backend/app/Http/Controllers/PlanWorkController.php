@@ -21,6 +21,9 @@ class PlanWorkController extends Controller
         $rows = [];
         $kpis = [];
         $tasks = [];
+        $tasksByAsgn = WorkReadCache::activeTasksByAssignment();
+        $subsByTask = WorkReadCache::submissionsByTask();
+        $replacedTaskIds = WorkReadCache::remember('plan-work:replaced-task-ids', fn () => DB::table('work_replacements')->pluck('task_id')->map(fn ($id) => (int) $id)->flip());
         foreach (DB::table('performance_plans')->whereIn('owner_id', $owners)->whereNotNull('published_revision')->get() as $plan) {
             $canEdit = RequirePlanningAccess::canManagePlan($request->user(), (int) $plan->id);
             $planRows = array_values(array_filter(app(KpiAssignmentController::class)->rowsForPlan($plan), fn ($row) => $departments->contains((int) $row['department_id'])));
@@ -33,10 +36,13 @@ class PlanWorkController extends Controller
                 if (! $assignment) {
                     continue;
                 }
-                $current = DB::table('delivery_tasks')->where('assignment_id', $assignment->id)->where('generation', $assignment->delivery_generation)->where('is_active', true)->orderBy('id')->get();
+                $current = ($tasksByAsgn->get($assignment->id) ?? collect())
+                    ->filter(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation)
+                    ->sortBy('id')
+                    ->values();
                 $valid = app(DeliveryController::class)->context($assignment)['valid'];
-                $protected = DB::table('work_replacements')->whereIn('task_id', $current->pluck('id'))->pluck('task_id');
-                $started = DB::table('task_submissions')->whereIn('task_id', $current->pluck('id'))->pluck('task_id');
+                $protected = $current->pluck('id')->filter(fn ($id) => $replacedTaskIds->has((int) $id))->values();
+                $started = $current->pluck('id')->filter(fn ($id) => $subsByTask->has($id))->values();
                 $rootTasks = $current->whereNull('parent_task_id')->values();
                 $parent = ['id' => (int) $assignment->id, 'assignment_id' => (int) $assignment->id, 'version' => (int) $assignment->version, 'activity' => $row['activity'], 'department_id' => $row['department_id'],
                     'responsible_id' => (int) $assignment->assignee_id, 'due_date' => $assignment->due_date ? substr((string) $assignment->due_date, 0, 10) : null,

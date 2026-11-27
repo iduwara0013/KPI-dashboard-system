@@ -1,36 +1,39 @@
-import ExtraWorkWorkspace from '../delivery/ExtraWorkWorkspace.jsx';
 import DelegatedWork from './DelegatedWork.jsx';
 import { weightedTimeliness } from '../delivery/timeliness.js';
 import Timeliness from '../../components/Timeliness.jsx';
 import DashboardCharts from '../../components/DashboardCharts.jsx';
-import OrganizationChart from '../organization/OrganizationChart.jsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Building2, CheckCircle2, ChevronRight, ClipboardList, FileDown, FileSpreadsheet, FolderOpen, FolderTree, LayoutDashboard, LoaderCircle, LogOut, Menu, Monitor, Network, Pencil, Search, Target, UserCheck, Users, X } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { InfoDetails, Avatar, Badge, Brand, Empty, ErrorBox, Field, Modal, RouteLink } from '../../components/ui.jsx';
 import './hof.css';
 import PlanBreakdown from '../planning/PlanBreakdown.jsx';
 import MixedAssignmentForm from '../delivery/MixedAssignmentForm.jsx';
-import PersonalAllocationWorkspace from '../allocations/PersonalAllocationWorkspace.jsx';
-import MonthlyKpiWorkspace from '../kpi/MonthlyKpiWorkspace.jsx';
-import DeliveryWorkspace from '../delivery/DeliveryWorkspace.jsx';
-import ScorecardModal from '../scorecard/ScorecardModal.jsx';
-import IncidentWorkspace from '../incidents/IncidentWorkspace.jsx';
-import EvaluationDocumentsWorkspace from '../documents/EvaluationDocumentsWorkspace.jsx';
-import SourceDocumentUploadModal from '../documents/SourceDocumentUploadModal.jsx';
-import DepartmentSummaryModal from '../reports/DepartmentSummaryModal.jsx';
 import WorkFocus from '../../components/WorkFocus.jsx';
 import { workspacePath } from '../../app/workspaceRoutes.js';
+
+const ExtraWorkWorkspace = lazy(() => import('../delivery/ExtraWorkWorkspace.jsx'));
+const OrganizationChart = lazy(() => import('../organization/OrganizationChart.jsx'));
+const PersonalAllocationWorkspace = lazy(() => import('../allocations/PersonalAllocationWorkspace.jsx'));
+const MonthlyKpiWorkspace = lazy(() => import('../kpi/MonthlyKpiWorkspace.jsx'));
+const DeliveryWorkspace = lazy(() => import('../delivery/DeliveryWorkspace.jsx'));
+const ScorecardModal = lazy(() => import('../scorecard/ScorecardModal.jsx'));
+const IncidentWorkspace = lazy(() => import('../incidents/IncidentWorkspace.jsx'));
+const EvaluationDocumentsWorkspace = lazy(() => import('../documents/EvaluationDocumentsWorkspace.jsx'));
+const SourceDocumentUploadModal = lazy(() => import('../documents/SourceDocumentUploadModal.jsx'));
+const DepartmentSummaryModal = lazy(() => import('../reports/DepartmentSummaryModal.jsx'));
 
 const same = (a, b) => String(a) === String(b);
 const percent = value => `${Number((Number(value) * 100).toFixed(2))}%`;
 const blank = { activities: [], managers: [], employees: [], kpis: [], team: [], departments: [], retired_assignments: [] };
+const viewFallback = <div className="content-loading"><LoaderCircle className="spin" /><p>Loading view…</p></div>;
 const labelFor = row => !row.assignment ? 'Unassigned' : row.source_changed ? 'Plan changed' : !row.assignee_eligible ? 'Reassign needed' : Number(row.assignment.confirmed_progress) > 0 ? `${Number(row.assignment.confirmed_progress)}% approved` : Number(row.assignment.reported_progress) === 100 ? 'Reported 100%' : Number(row.assignment.reported_progress) > 0 ? 'In progress' : 'Assigned';
 
 export default function HofWorkspace({ session, onSession, page, onPage, notificationTarget }) {
   const allocationGuard = useRef(null);
   const [data, setData] = useState(blank), [loading, setLoading] = useState(true), [error, setError] = useState(null);
   const [mobile, setMobile] = useState(false), [modal, setModal] = useState(null), [scorecard, setScorecard] = useState(null), [deptSummary, setDeptSummary] = useState(false), [sourceDocsTarget, setSourceDocsTarget] = useState(null);
+  const [chartOpen, setChartOpen] = useState(false);
   const [query, setQuery] = useState(''), [year, setYear] = useState(''), [department, setDepartment] = useState('all'), [toast, setToast] = useState('');
   async function refresh() {
     try {
@@ -89,14 +92,14 @@ export default function HofWorkspace({ session, onSession, page, onPage, notific
     </aside>
     <div className="workspace"><header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu size={22} /></button><span>CPSTL</span><ChevronRight size={14} /><strong>{page === 'reviews' ? 'Task reviews' : page === 'documents' ? 'Evaluation documents' : page === 'incidents' ? 'Service incidents' : page === 'personal' ? 'My allocation' : page === 'results' ? 'Monthly KPI Results' : currentSection?.[1] || 'Head of function'}</strong></div><div className="topbar-right"><span className="planning-role"><UserCheck size={15} />Head of function</span><Avatar name={session.name} small /></div></header>
       <main>
-        {page === 'documents' ? <EvaluationDocumentsWorkspace session={session} embedded /> : page === 'incidents' ? <IncidentWorkspace session={session} embedded /> : page === 'extra' ? <ExtraWorkWorkspace title="My work" session={session} plannedHref="/hof/own" notificationTarget={notificationTarget} /> : page === 'reviews' ? <DeliveryWorkspace session={session} onSession={onSession} page="reviews" onPage={() => navigate('reviews')} embedded notificationTarget={notificationTarget} /> : ['personal', 'results'].includes(page) ? (page === 'personal' ? <PersonalAllocationWorkspace session={session} embedded navigationGuard={allocationGuard} onBack={() => navigate('overview')} /> : <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} />) : <>
+        {page === 'documents' ? <Suspense fallback={viewFallback}><EvaluationDocumentsWorkspace session={session} embedded /></Suspense> : page === 'incidents' ? <Suspense fallback={viewFallback}><IncidentWorkspace session={session} embedded /></Suspense> : page === 'extra' ? <Suspense fallback={viewFallback}><ExtraWorkWorkspace title="My work" session={session} plannedHref="/hof/own" notificationTarget={notificationTarget} /></Suspense> : page === 'reviews' ? <Suspense fallback={viewFallback}><DeliveryWorkspace session={session} onSession={onSession} page="reviews" onPage={() => navigate('reviews')} embedded notificationTarget={notificationTarget} /></Suspense> : ['personal', 'results'].includes(page) ? <Suspense fallback={viewFallback}>{page === 'personal' ? <PersonalAllocationWorkspace session={session} embedded navigationGuard={allocationGuard} onBack={() => navigate('overview')} /> : <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} />}</Suspense> : <>
         <div className="page-heading page-heading-compact hof-page-heading"><div><h1>{page === 'overview' ? 'Overview' : currentSection?.[1]}</h1></div><div className="heading-actions">{data.departments.length > 0 && <button type="button" className="btn btn-secondary" onClick={() => setDeptSummary(true)}><FileSpreadsheet size={16} />Dept summary &amp; freeze</button>}<button type="button" className="btn btn-secondary" onClick={() => setScorecard({ id: session.id, name: session.name })}><FileDown size={16} />Scorecard PDF</button>{page === 'own' && <RouteLink className="btn btn-primary" href="/delivery/tasks"><UserCheck size={17} />Open my tasks<ArrowRight size={16} /></RouteLink>}</div></div>
         {error && <div className="load-error"><ErrorBox error={error} /><button className="btn btn-secondary" onClick={refresh}>Retry</button></div>}
         {loading ? <div className="content-loading"><LoaderCircle className="spin" /><p>Loading your work and team…</p></div> : !error && <>
           {sectionTabs.length > 0 && <nav className="workspace-section-tabs" aria-label={['breakdown', 'activities'].includes(page) ? 'Plan and assignment views' : 'Team delivery views'}>{sectionTabs.map(([key, label, Icon, count]) => <RouteLink key={key} href={workspacePath('hof', key)} aria-current={page === key ? 'page' : undefined} className={page === key ? 'is-active' : ''} onNavigate={() => navigate(key)}><Icon size={17} /><span>{label}</span><small>{count}</small></RouteLink>)}</nav>}
           {page === 'own' && <nav className="workspace-section-tabs" aria-label="Work category"><span className="is-active" aria-current="page">Planned work</span><RouteLink href="/hof/extra" onNavigate={() => navigate('extra')}>Extra work</RouteLink></nav>}
           <div className="hof-filters"><span><Building2 size={16} />Your scope</span><select aria-label="Performance year" value={year} onChange={e => setYear(e.target.value)}>{years.map(value => <option key={value}>{value}</option>)}</select>{data.departments.length > 1 ? <><select aria-label="Department scope" value={department} onChange={e => setDepartment(e.target.value)}><option value="all">All my departments</option>{data.departments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><small>{data.departments.length} departments led by you</small></> : <strong className="hof-single-department">{data.departments[0]?.name || (loading ? 'Loading department...' : 'No department assigned')}</strong>}</div>
-          {page === 'overview' && <>            <section className="stats-grid" aria-label="HOF work summary">{[['Published activities', scoped.length, 'From your personal plan', ClipboardList, 'blue'], ['My work', own.length, 'Responsibilities kept by you', UserCheck, 'mint'], ['Delegated work', delegated.length, 'Managers and direct employees', Network, 'lilac'], ['Unassigned', unassigned.length, 'Waiting for an owner', Target, 'sand']].map(([label, value, caption, Icon, tone]) => <article className="stat" key={label}><div className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={19} /></span></div><strong>{String(value).padStart(2, '0')}</strong><small><span className={`tiny-dot ${tone}`} />{caption}</small></article>)}</section><DashboardCharts showProgressValues title="Function delivery analytics" records={scoped.map(r => ({ id: `${r.plan_id}-${r.activity_code}`, label: r.activity, group: data.departments.find(d => same(d.id, r.department_id))?.name, status: r.source_changed || !r.assignee_eligible ? 'Review assignment' : !r.assignment ? 'Unassigned' : Number(r.assignment.confirmed_progress) === 100 ? 'Approved' : Number(r.assignment.reported_progress) > 0 ? 'In progress' : 'Assigned', reported: Number(r.assignment?.reported_progress || 0), approved: r.source_changed || !r.assignee_eligible ? 0 : Number(r.assignment?.confirmed_progress || 0) }))} /><details className="reporting-details"><summary>View organization reporting chart</summary><OrganizationChart /></details>
+          {page === 'overview' && <>            <section className="stats-grid" aria-label="HOF work summary">{[['Published activities', scoped.length, 'From your personal plan', ClipboardList, 'blue'], ['My work', own.length, 'Responsibilities kept by you', UserCheck, 'mint'], ['Delegated work', delegated.length, 'Managers and direct employees', Network, 'lilac'], ['Unassigned', unassigned.length, 'Waiting for an owner', Target, 'sand']].map(([label, value, caption, Icon, tone]) => <article className="stat" key={label}><div className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={19} /></span></div><strong>{String(value).padStart(2, '0')}</strong><small><span className={`tiny-dot ${tone}`} />{caption}</small></article>)}</section><DashboardCharts showProgressValues title="Function delivery analytics" records={scoped.map(r => ({ id: `${r.plan_id}-${r.activity_code}`, label: r.activity, group: data.departments.find(d => same(d.id, r.department_id))?.name, status: r.source_changed || !r.assignee_eligible ? 'Review assignment' : !r.assignment ? 'Unassigned' : Number(r.assignment.confirmed_progress) === 100 ? 'Approved' : Number(r.assignment.reported_progress) > 0 ? 'In progress' : 'Assigned', reported: Number(r.assignment?.reported_progress || 0), approved: r.source_changed || !r.assignee_eligible ? 0 : Number(r.assignment?.confirmed_progress || 0) }))} /><details className="reporting-details" onToggle={e => setChartOpen(e.currentTarget.open)}><summary>View organization reporting chart</summary>{chartOpen && <Suspense fallback={viewFallback}><OrganizationChart /></Suspense>}</details>
             <WorkFocus items={scoped.filter(row => !row.assignment || row.source_changed || !row.assignee_eligible || Number(row.assignment.confirmed_progress) < 100).map(row => ({ id: `${row.plan_id}-${row.activity_code}`, title: row.activity, meta: `${row.kpa_title} → ${row.kpi_title}`, due: row.assignment?.due_date || row.due_date, status: !row.assignment ? 'Assign an owner' : row.source_changed || !row.assignee_eligible ? 'Review assignment' : `${Number(row.assignment.confirmed_progress)}% approved`, priority: !row.assignment || row.source_changed || !row.assignee_eligible ? 1 : undefined, onOpen: () => setModal({ kind: 'assign', row }) }))} subtitle="Ownership gaps, deadlines and assignments that need review" />
 
 
@@ -120,9 +123,9 @@ export default function HofWorkspace({ session, onSession, page, onPage, notific
       </main>
     </div>
     {modal && <Modal title={modal.kind === 'scorecard' ? `Assign Balanced Scorecard · ${modal.row.category}` : modal.kind === 'kpa' ? 'Assign a complete KPA' : modal.kind === 'kpi' ? 'Assign a complete KPI' : modal.kind === 'assign' ? 'Assign / share a published activity' : 'Update my reported progress'} subtitle={modal.row.activity || modal.row.kpa_title || modal.row.category} onClose={() => setModal(null)}>{['assign', 'kpi', 'kpa', 'scorecard'].includes(modal.kind) ? <MixedAssignmentForm kind={modal.kind === 'assign' ? 'activity' : modal.kind} row={modal.row} managers={data.managers} employees={data.employees} session={session} onClose={() => setModal(null)} onSaved={saved} /> : <ProgressForm row={modal.row} onClose={() => setModal(null)} onSaved={saved} />}</Modal>}
-    {scorecard && <ScorecardModal ownerId={Number(scorecard.id)} ownerName={scorecard.name} initialYear={year} onClose={() => setScorecard(null)} />}
-    {deptSummary && data.departments.length > 0 && <DepartmentSummaryModal departments={data.departments} initialDepartmentId={department === 'all' ? data.departments[0].id : department} initialYear={year || new Date().getFullYear()} onClose={() => setDeptSummary(false)} />}
-    {sourceDocsTarget && <SourceDocumentUploadModal workAssignmentId={sourceDocsTarget.workAssignmentId} activityTitle={sourceDocsTarget.activityTitle} onClose={() => setSourceDocsTarget(null)} onUploaded={msg => setToast(msg || 'Source documents updated.')} />}
+    {scorecard && <Suspense fallback={null}><ScorecardModal ownerId={Number(scorecard.id)} ownerName={scorecard.name} initialYear={year} onClose={() => setScorecard(null)} /></Suspense>}
+    {deptSummary && data.departments.length > 0 && <Suspense fallback={null}><DepartmentSummaryModal departments={data.departments} initialDepartmentId={department === 'all' ? data.departments[0].id : department} initialYear={year || new Date().getFullYear()} onClose={() => setDeptSummary(false)} /></Suspense>}
+    {sourceDocsTarget && <Suspense fallback={null}><SourceDocumentUploadModal workAssignmentId={sourceDocsTarget.workAssignmentId} activityTitle={sourceDocsTarget.activityTitle} onClose={() => setSourceDocsTarget(null)} onUploaded={msg => setToast(msg || 'Source documents updated.')} /></Suspense>}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
   </div>;
 }

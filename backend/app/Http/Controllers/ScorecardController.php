@@ -291,7 +291,7 @@ class ScorecardController extends Controller
         }
 
         // Check reporting tree upward from $owner to see if $actor is a direct or indirect manager
-        $edges = DB::table('reporting_relationships')->get();
+        $edges = WorkReadCache::reportingEdges();
         $queue = [$owner];
         $visited = [$owner => true];
         while ($queue !== []) {

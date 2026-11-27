@@ -54,10 +54,7 @@ class KpiHandoffController extends Controller
 
     private function manager(int $user, int $department): bool
     {
-        return WorkReadCache::remember('handoff-mgr:'.$user.':'.$department, fn () => DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
-            ->join('departments as d', 'd.id', '=', 'm.department_id')->where('m.user_id', $user)
-            ->where('m.department_id', $department)->where('m.responsibility', 'manager')
-            ->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->exists());
+        return WorkReadCache::hasActiveRole($user, $department, 'manager');
     }
 
     private function rootSummary(object $root): ?array
@@ -84,7 +81,7 @@ class KpiHandoffController extends Controller
     private function validHandoff(object $handoff, array $root, array $seen = []): bool
     {
         $delegation = $root['delegation'];
-        $reports = WorkReadCache::remember('reports:'.$handoff->assignee_id.':'.$handoff->assigner_id.':'.$root['department_id'], fn () => DB::table('reporting_relationships')->where('user_id', $handoff->assignee_id)->where('manager_id', $handoff->assigner_id)->where('department_id', $root['department_id'])->exists());
+        $reports = WorkReadCache::reports((int) $handoff->assignee_id, (int) $handoff->assigner_id, (int) $root['department_id']);
         if (in_array((int) $handoff->id, $seen, true) || ! $root['valid'] || (int) $handoff->root_generation !== (int) $delegation->generation
             || ! $this->manager((int) $handoff->assignee_id, $root['department_id'])
             || ! $this->manager((int) $handoff->assigner_id, $root['department_id'])
@@ -153,9 +150,20 @@ class KpiHandoffController extends Controller
 
     public function forRecipient(int $user): array
     {
-        return DB::table('kpi_handoffs as h')->join('kpi_delegations as d', 'd.id', '=', 'h.root_delegation_id')
-            ->where('h.assignee_id', $user)->whereColumn('h.root_generation', 'd.generation')->orderBy('h.id')->get(['h.*'])
-            ->map(fn ($handoff) => $this->summary($handoff))->filter()->values()->all();
+        return WorkReadCache::remember('handoff:for-recipient:'.$user, function () use ($user): array {
+            $byAssignee = WorkReadCache::remember('handoff:active-by-assignee', fn () => DB::table('kpi_handoffs as h')
+                ->join('kpi_delegations as d', 'd.id', '=', 'h.root_delegation_id')
+                ->whereColumn('h.root_generation', 'd.generation')
+                ->orderBy('h.id')
+                ->get(['h.*'])
+                ->groupBy('assignee_id'));
+
+            return ($byAssignee->get($user) ?? collect())
+                ->map(fn ($handoff) => $this->summary($handoff))
+                ->filter()
+                ->values()
+                ->all();
+        });
     }
 
     public function decorate(array $summary): array

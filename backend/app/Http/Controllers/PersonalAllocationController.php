@@ -75,13 +75,11 @@ class PersonalAllocationController extends Controller
             $sources[] = $this->source($kpi['allocation_key'] ?? 'kpi:'.$kpi['delegation']->id.':'.$kpi['delegation']->generation, 'Linked KPA · delegated KPI', $kpi['kpi_title'], $kpi['department_id'], $kpi['valid'], $kpi['source_signature'], $kpi['confirmed_progress'], $kpi['timeliness'] ?? []);
             $sources[array_key_last($sources)]['contribution_weight'] = $kpi['personal_weight'];
         }
-        $coManagerAsgnIds = DB::table('assignment_co_owners')
-            ->where('user_id', $owner)->where('scope', 'assignment')->where('recipient_role', 'manager')
-            ->pluck('work_assignment_id')->all();
-        $managerAssignments = DB::table('work_assignments')
-            ->where(fn ($query) => $query->where(fn ($q) => $q->where('assignee_id', $owner)->where('recipient_role', 'manager'))
-                ->when($coManagerAsgnIds !== [], fn ($q) => $q->orWhereIn('id', $coManagerAsgnIds)))
-            ->get();
+        $allCoOwnersByUser = WorkReadCache::remember('alloc:co-owners-by-user', fn () => WorkReadCache::assignmentCoOwners()->groupBy('user_id'));
+        $ownerCoRows = $allCoOwnersByUser->get($owner) ?? collect();
+        $coManagerAsgnIds = $ownerCoRows->where('scope', 'assignment')->where('recipient_role', 'manager')->pluck('work_assignment_id')->map(fn ($id) => (int) $id)->all();
+        $allAssignmentsById = WorkReadCache::remember('alloc:work-assignments-by-id', fn () => DB::table('work_assignments')->get()->keyBy('id'));
+        $managerAssignments = $allAssignmentsById->filter(fn ($a) => ((int) $a->assignee_id === $owner && $a->recipient_role === 'manager') || in_array((int) $a->id, $coManagerAsgnIds, true))->values();
         foreach ($managerAssignments as $assignment) {
             $context = app(DeliveryController::class)->context($assignment);
             $row = $context['activity'];
@@ -91,14 +89,15 @@ class PersonalAllocationController extends Controller
             $sources[] = $this->source('assignment:'.$assignment->id.':'.$assignment->delivery_generation, 'Assigned activity', $row['activity'], $row['department_id'], $context['valid'], $row['source_signature'], $context['valid'] ? (float) $assignment->confirmed_progress : 0, app(TimelinessController::class)->forAssignment($assignment)['summary']);
             $sources[array_key_last($sources)]['contribution_weight'] = $row['personal_weight'];
         }
-        $coTaskIds = DB::table('assignment_co_owners')->where('user_id', $owner)->whereNotNull('task_id')->pluck('task_id')->all();
-        $ownerTasks = DB::table('delivery_tasks')->where('is_active', true)
-            ->where(fn ($query) => $query->where('assignee_id', $owner)->when($coTaskIds !== [], fn ($q) => $q->orWhereIn('id', $coTaskIds)))
-            ->get();
-        $taskAssignments = $ownerTasks->isEmpty() ? collect() : DB::table('work_assignments')
-            ->whereIn('id', $ownerTasks->pluck('assignment_id')->unique()->all())->get()->keyBy('id');
+        $coTaskIds = $ownerCoRows->whereNotNull('task_id')->pluck('task_id')->map(fn ($id) => (int) $id)->all();
+        $allActiveTasksById = WorkReadCache::activeTasksById();
+        $tasksByAssignee = WorkReadCache::remember('alloc:active-tasks-by-assignee', fn () => $allActiveTasksById->values()->sortBy('id')->groupBy('assignee_id'));
+        $ownerTasks = ($tasksByAssignee->get($owner) ?? collect());
+        if ($coTaskIds !== []) {
+            $ownerTasks = $ownerTasks->concat(collect($coTaskIds)->map(fn ($tid) => $allActiveTasksById->get($tid))->filter())->unique('id')->sortBy('id')->values();
+        }
         foreach ($ownerTasks as $task) {
-            $assignment = $taskAssignments->get($task->assignment_id);
+            $assignment = $allAssignmentsById->get($task->assignment_id);
             if (! $assignment || (int) $task->generation !== (int) $assignment->delivery_generation || (int) $assignment->owner_id === $owner || (((int) $assignment->assignee_id === $owner && $assignment->recipient_role === 'manager') || in_array((int) $assignment->id, $coManagerAsgnIds, true))) {
                 continue;
             }
@@ -112,7 +111,7 @@ class PersonalAllocationController extends Controller
             $duplicate = false;
             while ($ancestor->parent_task_id !== null) {
                 $previousId = (int) $ancestor->id;
-                $ancestor = DB::table('delivery_tasks')->find($ancestor->parent_task_id);
+                $ancestor = $allActiveTasksById->get($ancestor->parent_task_id) ?? DB::table('delivery_tasks')->find($ancestor->parent_task_id);
                 if (! $ancestor || (int) $ancestor->id >= $previousId) {
                     $duplicate = true;
                     break;
@@ -130,20 +129,25 @@ class PersonalAllocationController extends Controller
             $sources[] = $this->source('task:'.$task->id.':'.$assignment->delivery_generation, $assignment->recipient_role === 'employee' ? 'Direct HOF work' : 'Employee task', $task->title, $row['department_id'], $valid, $token, $valid ? app(WorkChangeController::class)->effectiveProgress($task) : 0, app(TimelinessController::class)->forAssignment($assignment)['tasks'][$task->id] ?? []);
             $sources[array_key_last($sources)]['contribution_weight'] = $row['personal_weight'] * $contribution;
         }
-        foreach (DB::table('performance_plans')->where('owner_id', $owner)->where('year', $year)->whereNotNull('published_revision')->get() as $plan) {
+        $publishedPlansByOwner = WorkReadCache::remember('alloc:published-plans:'.$year, fn () => DB::table('performance_plans')
+            ->where('year', $year)->whereNotNull('published_revision')->get()->groupBy('owner_id'));
+        $memberships = WorkReadCache::allMemberships();
+        foreach ($publishedPlansByOwner->get($owner) ?? collect() as $plan) {
             $rows = app(KpiAssignmentController::class)->rowsForPlan($plan);
             foreach (collect($rows)->groupBy('kpa_code') as $group) {
                 $first = $group->first();
-                $active = DB::table('department_memberships as m')->join('departments as d', 'd.id', '=', 'm.department_id')->where('m.user_id', $owner)->where('m.department_id', $first['department_id'])->whereIn('m.responsibility', ['hof', 'manager', 'employee'])->where('d.is_active', true)->exists();
+                $memRow = $memberships->get($owner.':'.$first['department_id']);
+                $active = $memRow !== null && (bool) $memRow->dept_active && in_array($memRow->responsibility, ['hof', 'manager', 'employee'], true);
                 $progress = $group->sum(fn ($row) => $row['kpi_weight'] * $row['activity_weight'] * (($row['source_changed'] || ! $row['assignee_eligible']) ? 0 : (float) ($row['assignment']->confirmed_progress ?? 0)));
-                $kind = DB::table('department_memberships')->where('user_id', $owner)->where('department_id', $first['department_id'])->where('responsibility', 'hof')->exists() ? 'HOF responsibility' : 'Personal plan responsibility';
+                $kind = $memRow !== null && $memRow->responsibility === 'hof' ? 'HOF responsibility' : 'Personal plan responsibility';
                 $source = $this->source('hof:'.$plan->id.':'.$first['kpa_code'], $kind, $first['kpa_title'], $first['department_id'], $active, json_encode($group->pluck('source_signature')->all()), $progress, app(TimelinessController::class)->combine($group->map(fn ($row) => ['weight' => $row['kpi_weight'] * $row['activity_weight'], 'timeliness' => ($row['source_changed'] || ! $row['assignee_eligible']) ? null : ($row['timeliness'] ?? null)])->all()));
                 $source['suggested_weight'] = $first['kpa_weight'];
                 $source['contribution_weight'] = $first['kpa_weight'];
                 $sources[] = $source;
             }
         }
-        $proposals = DB::table('personal_weight_proposals')->where('owner_id', $owner)->get()->keyBy('source_key');
+        $allProposalsByOwner = WorkReadCache::remember('alloc:weight-proposals-by-owner', fn () => DB::table('personal_weight_proposals')->get()->groupBy('owner_id'));
+        $proposals = ($allProposalsByOwner->get($owner) ?? collect())->keyBy('source_key');
         foreach ($sources as &$source) {
             if ($proposals->has($source['key'])) {
                 $source['suggested_weight'] = (float) $proposals[$source['key']]->weight;

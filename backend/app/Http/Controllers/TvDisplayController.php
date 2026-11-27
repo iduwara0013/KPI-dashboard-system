@@ -103,8 +103,10 @@ class TvDisplayController extends Controller
             if (! $activity) {
                 continue;
             }
-            $tasks = DB::table('delivery_tasks')->where('assignment_id', $assignment->id)
-                ->where('generation', $assignment->delivery_generation)->where('is_active', true)->orderBy('id')->get()->keyBy('id');
+            $tasks = (WorkReadCache::activeTasksByAssignment()->get($assignment->id) ?? collect())
+                ->filter(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation)
+                ->sortBy('id')
+                ->keyBy('id');
             $branches = (int) $assignment->assignee_id === $user ? collect([null]) : $tasks->where('assignee_id', $user);
             foreach ($branches as $branch) {
                 $weight = $activity['personal_weight'];

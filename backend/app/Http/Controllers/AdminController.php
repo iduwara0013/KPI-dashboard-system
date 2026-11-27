@@ -16,7 +16,15 @@ class AdminController extends Controller
     public function workspace(): JsonResponse
     {
         return response()->json([
-            'users' => User::orderBy('name')->get(),
+            'users' => DB::table('users')
+                ->orderBy('name')
+                ->get(['id', 'name', 'email', 'employee_number', 'designation', 'grade', 'contact', 'personnel_area', 'source_function', 'system_role', 'is_active', 'must_change_password', 'email_verified_at', 'password_changed_at', 'created_at', 'updated_at'])
+                ->map(function ($u) {
+                    $u->is_active = (bool) $u->is_active;
+                    $u->must_change_password = (bool) $u->must_change_password;
+
+                    return $u;
+                }),
             'departments' => DB::table('departments')->orderBy('name')->get()->map(function ($department) {
                 $department->is_active = (bool) $department->is_active;
 

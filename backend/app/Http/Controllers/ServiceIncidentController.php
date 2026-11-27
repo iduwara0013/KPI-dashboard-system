@@ -27,10 +27,12 @@ class ServiceIncidentController extends Controller
         // All active assignments for operational/service reporting and supervisor deductions
         $assignments = [];
         $assignmentMap = [];
-        $allTasksByAsgn = DB::table('delivery_tasks')->where('is_active', true)->orderBy('id')->get()->groupBy('assignment_id');
-        $allTasksById = $allTasksByAsgn->flatten(1)->keyBy('id');
+        $allTasksByAsgn = WorkReadCache::activeTasksByAssignment()->map(fn ($group) => $group->sortBy('id')->values());
+        $allTasksById = WorkReadCache::activeTasksById();
+        $allAssignmentsByPlan = WorkReadCache::remember('alloc:work-assignments-by-id', fn () => DB::table('work_assignments')->get()->keyBy('id'))
+            ->groupBy('plan_id');
         foreach (DB::table('performance_plans')->whereNotNull('published_revision')->orderByDesc('year')->get() as $plan) {
-            $planAssignments = DB::table('work_assignments')->where('plan_id', $plan->id)->get()->keyBy('activity_code');
+            $planAssignments = ($allAssignmentsByPlan->get($plan->id) ?? collect())->keyBy('activity_code');
             foreach (app(HofWorkController::class)->activities($plan) as $act) {
                 $asgn = $planAssignments->get($act['activity_code']);
                 if (! $asgn) {
@@ -673,10 +675,8 @@ class ServiceIncidentController extends Controller
         if ($this->canSupervise($actorId, (int) $assignment->assignee_id, (int) $assignment->department_id, $hofDeptIds)) {
             return true;
         }
-        $taskAssignees = DB::table('delivery_tasks')
-            ->where('assignment_id', $assignment->id)
-            ->where('generation', $assignment->delivery_generation)
-            ->where('is_active', true)
+        $taskAssignees = (WorkReadCache::activeTasksByAssignment()->get($assignment->id) ?? collect())
+            ->filter(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation)
             ->pluck('assignee_id')
             ->map(fn ($id) => (int) $id)
             ->unique();
@@ -685,8 +685,8 @@ class ServiceIncidentController extends Controller
                 return true;
             }
         }
-        $coOwners = DB::table('assignment_co_owners')
-            ->where('work_assignment_id', $assignment->id)
+        $coOwnersByAsgn = WorkReadCache::remember('shared:assignment-co-owners:by-asgn', fn () => WorkReadCache::assignmentCoOwners()->groupBy('work_assignment_id'));
+        $coOwners = ($coOwnersByAsgn->get($assignment->id) ?? collect())
             ->pluck('user_id')
             ->map(fn ($id) => (int) $id)
             ->unique();
@@ -710,13 +710,20 @@ class ServiceIncidentController extends Controller
         if ($targetUserId <= 0) {
             return false;
         }
-        $edges = DB::table('reporting_relationships')->where('department_id', $departmentId)->get();
+        $byDeptUser = WorkReadCache::remember('shared:reporting-by-dept-user', function (): array {
+            $map = [];
+            foreach (WorkReadCache::reportingEdges() as $edge) {
+                $map[(int) $edge->department_id][(int) $edge->user_id][] = (int) $edge->manager_id;
+            }
+
+            return $map;
+        });
+        $deptEdges = $byDeptUser[$departmentId] ?? [];
         $queue = [$targetUserId];
         $visited = [$targetUserId => true];
         while ($queue !== []) {
             $current = array_shift($queue);
-            foreach ($edges->where('user_id', $current) as $edge) {
-                $managerId = (int) $edge->manager_id;
+            foreach ($deptEdges[$current] ?? [] as $managerId) {
                 if ($managerId === $actorId) {
                     return true;
                 }

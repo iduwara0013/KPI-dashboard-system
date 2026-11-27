@@ -1,9 +1,7 @@
 import useWorkspaceHistory from './useWorkspaceHistory.js';
 import { requestNavigation } from '../services/navigationGuard.js';
 import DashboardCharts from '../components/DashboardCharts.jsx';
-import OrganizationChart from '../features/organization/OrganizationChart.jsx';
-import DepartmentReporting from '../features/organization/DepartmentReporting.jsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Building2, Check,
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, FolderTree,
@@ -12,17 +10,20 @@ import {
 } from 'lucide-react';
 import { bindSessionIdentity, checkSessionIdentity, onAuthenticationRequired, request } from '../services/api.js';
 import { Avatar, Brand, Badge, Empty, ErrorBox, Field, Modal, RouteLink } from '../components/ui.jsx';
-import PlanWorkspace from '../features/planning/PlanWorkspace.jsx';
-import HofWorkspace from '../features/hof/HofWorkspace.jsx';
-import DeliveryWorkspace from '../features/delivery/DeliveryWorkspace.jsx';
 import SessionRecovery from '../features/auth/SessionRecovery.jsx';
 import Login from '../features/auth/Login.jsx';
 import ChangePassword from '../features/auth/ChangePassword.jsx';
-import MdWorkspace from '../features/md/MdWorkspace.jsx';
-import MonthlyKpiWorkspace from '../features/kpi/MonthlyKpiWorkspace.jsx';
 import NotificationCenter from '../features/notifications/NotificationCenter.jsx';
-import TvDisplay from '../features/display/TvDisplay.jsx';
 import { documentsPath, extraWorkPath, incidentsPath, resolveWorkspace, workspacePath } from './workspaceRoutes.js';
+
+const OrganizationChart = lazy(() => import('../features/organization/OrganizationChart.jsx'));
+const DepartmentReporting = lazy(() => import('../features/organization/DepartmentReporting.jsx'));
+const PlanWorkspace = lazy(() => import('../features/planning/PlanWorkspace.jsx'));
+const HofWorkspace = lazy(() => import('../features/hof/HofWorkspace.jsx'));
+const DeliveryWorkspace = lazy(() => import('../features/delivery/DeliveryWorkspace.jsx'));
+const MdWorkspace = lazy(() => import('../features/md/MdWorkspace.jsx'));
+const MonthlyKpiWorkspace = lazy(() => import('../features/kpi/MonthlyKpiWorkspace.jsx'));
+const TvDisplay = lazy(() => import('../features/display/TvDisplay.jsx'));
 
 const roles = { super_admin: 'System admin', md: 'MD / executive viewer', plan_editor: 'Plan editor', member: 'Team member' };
 const responsibilities = { hof: 'Head of function', manager: 'Manager', employee: 'Employee' };
@@ -138,7 +139,7 @@ export default function App() {
   } else {
     workspace = <Workspace key={historyVisit} {...props} />;
   }
-  return <><div inert={recovery ? true : undefined} aria-hidden={recovery ? true : undefined}>{workspace}{!standalone && !route.error && <NotificationCenter key={session.id} locationKey={pathname} user={session} paused={!!recovery} onOpen={openNotification} />}</div>{recovery && <SessionRecovery user={session} reason={recovery.reason} onRestored={restored} onDiscard={discardSession} />}</>;
+  return <><div inert={recovery ? true : undefined} aria-hidden={recovery ? true : undefined}><Suspense fallback={<div className="boot"><LoaderCircle className="spin" /><p>Opening your workspace…</p></div>}>{workspace}</Suspense>{!standalone && !route.error && <NotificationCenter key={session.id} locationKey={pathname} user={session} paused={!!recovery} onOpen={openNotification} />}</div>{recovery && <SessionRecovery user={session} reason={recovery.reason} onRestored={restored} onDiscard={discardSession} />}</>;
 }
 
 function Workspace({ session, onSession, page, onPage }) {

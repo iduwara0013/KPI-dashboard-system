@@ -18,7 +18,7 @@ class TimelinessController extends Controller
             if ($task->parent_task_id === null) {
                 break;
             }
-            $parent = $tasks ? $tasks->get($task->parent_task_id) : DB::table('delivery_tasks')->find($task->parent_task_id);
+            $parent = $tasks ? $tasks->get($task->parent_task_id) : (WorkReadCache::activeTasksById()->get($task->parent_task_id) ?? DB::table('delivery_tasks')->find($task->parent_task_id));
             if (! $parent || (int) $parent->id >= (int) $task->id) {
                 break;
             }
@@ -73,9 +73,14 @@ class TimelinessController extends Controller
         if ($request->isMethod('GET') && $request->attributes->has($cacheKey)) {
             return $request->attributes->get($cacheKey);
         }
-        $tasks = $providedTasks?->sortByDesc('id')->keyBy('id') ?? DB::table('delivery_tasks')->where('assignment_id', $assignment->id)
-            ->where('generation', $assignment->delivery_generation)->where('is_active', true)->orderByDesc('id')->get()->keyBy('id');
-        $submissions = ($providedSubmissions ?? DB::table('task_submissions')->whereIn('task_id', $tasks->keys())->orderByDesc('id')->get())->sortByDesc('id')->groupBy('task_id');
+        $tasks = $providedTasks !== null
+            ? $providedTasks->sortByDesc('id')->keyBy('id')
+            : (WorkReadCache::activeTasksByAssignment()->get($assignment->id) ?? collect())
+                ->filter(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation)
+                ->keyBy('id');
+        $submissions = $providedSubmissions !== null
+            ? $providedSubmissions->sortByDesc('id')->groupBy('task_id')
+            : WorkReadCache::submissionsByTask();
         $timings = [];
         foreach ($tasks as $task) {
             $children = $tasks->where('parent_task_id', $task->id);

@@ -18,7 +18,8 @@ class NotificationController extends Controller
     private function assignmentState(int $id): array
     {
         if (! array_key_exists($id, $this->assignmentStates)) {
-            $record = DB::table('work_assignments')->find($id);
+            $assignments = WorkReadCache::remember('alloc:work-assignments-by-id', fn () => DB::table('work_assignments')->get()->keyBy('id'));
+            $record = $assignments->get($id);
             $this->assignmentStates[$id] = [$record, $record && app(DeliveryController::class)->context($record)['valid']];
         }
 
@@ -104,7 +105,8 @@ class NotificationController extends Controller
         if (in_array($parts[0], ['task-assigned', 'submitted', 'task-overdue', 'task-due'], true)) {
             $target['task_id'] = $target['task_id'] ?? $id;
         } elseif ($parts[0] === 'reviewed') {
-            $target['task_id'] = $target['task_id'] ?? DB::table('task_submissions')->where('id', $id)->value('task_id');
+            $subTaskMap = WorkReadCache::remember('notif:sub-task-by-id', fn () => WorkReadCache::submissionsByTask()->flatten(1)->pluck('task_id', 'id'));
+            $target['task_id'] = $target['task_id'] ?? ($id !== null ? $subTaskMap->get($id) : null);
         } elseif (in_array($parts[0], ['assignment', 'activity-overdue', 'activity-due'], true)) {
             $target['assignment_id'] = $target['assignment_id'] ?? $id;
         } elseif ($parts[0] === 'kpi-assigned') {
@@ -135,10 +137,10 @@ class NotificationController extends Controller
         } elseif (! empty($target['task_id'])) {
             $id = (int) $target['task_id'];
             if (! array_key_exists($id, $this->taskStates)) {
-                $task = DB::table('delivery_tasks')->find($id);
+                $task = WorkReadCache::activeTasksById()->get($id) ?? DB::table('delivery_tasks')->find($id);
                 [$assignment, $valid] = $task ? $this->assignmentState((int) $task->assignment_id) : [null, false];
                 $eligible = $valid && app(DeliveryController::class)->taskEligible($task, $assignment);
-                $latest = $task ? DB::table('task_submissions')->where('task_id', $task->id)->orderByDesc('id')->first() : null;
+                $latest = $task ? (WorkReadCache::submissionsByTask()->get($task->id) ?? collect())->first() : null;
                 $this->taskStates[$id] = [$task, $eligible, $latest];
             }
             [$task, $eligible, $latest] = $this->taskStates[$id];
@@ -161,9 +163,10 @@ class NotificationController extends Controller
                 $required = (float) $assignment->confirmed_progress < 100;
                 $state = $required ? 'In progress' : 'Completed';
                 if (($target['page'] ?? '') === 'tasks') {
-                    $target['task_id'] = DB::table('delivery_tasks')->where('assignment_id', $assignment->id)
-                        ->where('generation', $assignment->delivery_generation)->where('is_active', true)
-                        ->where('assignee_id', $row->user_id)->whereNull('parent_task_id')->value('id');
+                    $target['task_id'] = (WorkReadCache::activeTasksByAssignment()->get($assignment->id) ?? collect())
+                        ->first(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation
+                            && (int) $t->assignee_id === (int) $row->user_id
+                            && $t->parent_task_id === null)?->id;
                 }
             }
         } elseif (! empty($target['handoff_id'])) {
@@ -172,8 +175,12 @@ class NotificationController extends Controller
             $required = $available && (float) $handoff['confirmed_progress'] < 100;
             $state = $required ? 'In progress' : 'Completed';
         } elseif (! empty($target['delegation_id'])) {
-            $delegation = DB::table('kpi_delegations')->find($target['delegation_id']);
-            $assignments = $delegation ? DB::table('work_assignments')->where('delegation_id', $delegation->id)->where('assignee_id', $row->user_id)->get() : collect();
+            $delegations = WorkReadCache::remember('kpi-delegations:by-id', fn () => DB::table('kpi_delegations')->get()->keyBy('id'));
+            $delegation = $delegations->get((int) $target['delegation_id']);
+            $allAsgns = WorkReadCache::remember('alloc:work-assignments-by-id', fn () => DB::table('work_assignments')->get()->keyBy('id'));
+            $assignments = $delegation
+                ? $allAsgns->filter(fn ($a) => (int) $a->delegation_id === (int) $delegation->id && (int) $a->assignee_id === (int) $row->user_id)->values()
+                : collect();
             $available = $delegation && (int) $delegation->assignee_id === (int) $row->user_id && $assignments->contains(fn ($assignment) => app(DeliveryController::class)->context($assignment)['valid']);
             $required = $available && $assignments->contains(fn ($assignment) => (float) $assignment->confirmed_progress < 100);
             $state = $required ? 'In progress' : 'Completed';
