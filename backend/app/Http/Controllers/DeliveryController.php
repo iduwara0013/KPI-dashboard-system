@@ -351,8 +351,14 @@ class DeliveryController extends Controller
             ->orderByDesc('i.id')
             ->get(['i.id', 'i.blocked_task_id', 'i.title', 'i.status', 'i.severity', 'd.name as responsible_department_name'])
             ->groupBy('blocked_task_id');
+        $alignmentCtrl = app(KpiAlignmentController::class);
         foreach ($own as &$taskItem) {
             $taskItem['blocked_incidents'] = ($blockedByTask->get($taskItem['id']) ?? collect())->values()->all();
+            $pPlanId = (int) ($taskItem['parent']['plan_id'] ?? 0);
+            $pKpiCode = (string) ($taskItem['parent']['kpi_code'] ?? '');
+            $taskItem['aligned_to'] = ($pPlanId > 0 && $pKpiCode !== '' && (int) ($taskItem['parent']['owner_id'] ?? 0) === $user)
+                ? $alignmentCtrl->parentAlignmentsForChild($pPlanId, $pKpiCode)
+                : [];
         }
         unset($taskItem);
         $peopleIds = collect($managed)->flatMap(fn ($parent) => collect($parent['tasks'])->flatMap(fn ($t) => [$t['assignee_id'], ...($t['co_owner_ids'] ?? [])])->merge($parent['co_owner_ids'] ?? [])->push($parent['owner_id']))
@@ -360,20 +366,52 @@ class DeliveryController extends Controller
             ->merge(collect($reviews)->flatMap(fn ($t) => [$t['assignee_id'], ...($t['co_owner_ids'] ?? [])]))->filter()->unique();
         $peopleIds = $peopleIds->merge(collect($delegatedKpis)->flatMap(fn ($kpi) => collect($kpi['activities'])->map(fn ($row) => $row['assignment']?->assignee_id)->push($kpi['delegation']->owner_id)))->filter()->unique();
         $peopleIds = $peopleIds->merge(collect($delegatedKpis)->pluck('forwarded_to_id'))->filter()->unique();
+        $ownedPlans = DB::table('performance_plans')->where('owner_id', $user)->whereNotNull('published_revision')->orderByDesc('year')->get();
         $years = collect($managed)->pluck('year')->merge(collect($own)->pluck('parent.year'))
-            ->merge(collect($delegatedKpis)->pluck('year'))->filter()->unique();
+            ->merge(collect($delegatedKpis)->pluck('year'))->merge($ownedPlans->pluck('year'))->filter()->unique();
         $personalScores = $years->mapWithKeys(fn ($year) => [
             (string) $year => app(PersonalAllocationController::class)->liveScore($user, (int) $year),
         ]);
 
         $plannedWork = [];
-        foreach (DB::table('performance_plans')->where('owner_id', $user)->whereNotNull('published_revision')->get() as $plan) {
-            foreach (app(HofWorkController::class)->activities($plan) as $activity) {
+        $ownedPlanKpis = [];
+        $alignmentsByParent = WorkReadCache::kpiAlignmentsByParent();
+        foreach ($ownedPlans as $plan) {
+            $planActivities = app(HofWorkController::class)->activities($plan);
+            $seenKpis = [];
+            foreach ($planActivities as $activity) {
+                $kpiCode = (string) $activity['kpi_code'];
+                if (! isset($seenKpis[$kpiCode])) {
+                    $seenKpis[$kpiCode] = true;
+                    $deptId = (int) $activity['department_id'];
+                    $canEditAlign = $this->membership($user, $deptId, 'hof')
+                        || $this->membership($user, $deptId, 'manager')
+                        || $hasReportsDepts->has($deptId);
+                    $links = $alignmentsByParent->get(((int) $plan->id).':'.$kpiCode) ?? collect();
+                    $ownedPlanKpis[] = [
+                        'plan_id' => (int) $plan->id,
+                        'plan_code' => $plan->code,
+                        'year' => (int) $plan->year,
+                        'department_id' => $deptId,
+                        'category' => $activity['kpa_category'] ?? 'General',
+                        'kpa_code' => $activity['kpa_code'],
+                        'kpa_title' => $activity['kpa_title'],
+                        'kpi_code' => $kpiCode,
+                        'kpi_title' => $activity['kpi_title'],
+                        'weight_pct' => round((float) $activity['kpa_weight'] * (float) $activity['kpi_weight'] * 100, 2),
+                        'own_progress' => round($alignmentCtrl->ownKpiProgress((int) $plan->id, $kpiCode), 2),
+                        'effective_progress' => round($alignmentCtrl->effectiveKpiProgress((int) $plan->id, $kpiCode), 2),
+                        'linked_count' => $links->count(),
+                        'parent_own_weight' => $links->isNotEmpty() ? round((float) $links->first()->parent_own_weight, 4) : 0.0,
+                        'aligned_to' => $alignmentCtrl->parentAlignmentsForChild((int) $plan->id, $kpiCode),
+                        'can_edit_alignment' => $canEditAlign,
+                    ];
+                }
                 if ($this->membership($user, $activity['department_id'], 'hof') || ! $this->activeMember($user, $activity['department_id'])) {
                     continue;
                 }
-                $assignment = DB::table('work_assignments')->where('plan_id', $plan->id)->where('activity_code', $activity['activity_code'])->first();
-                if (! $assignment || ! $this->context($assignment)['valid']) {
+                $assignment = $allAssignments->first(fn ($a) => (int) $a->plan_id === (int) $plan->id && $a->activity_code === $activity['activity_code']);
+                if (! $assignment || ! $this->context($assignment, $plan)['valid']) {
                     $plannedWork[] = [...$activity, 'version' => (int) ($assignment->version ?? 0)];
                 }
             }
@@ -384,6 +422,7 @@ class DeliveryController extends Controller
 
         return response()->json([
             'planned_work' => $plannedWork, 'plan_reviewers' => $reviewers,
+            'owned_plan_kpis' => $ownedPlanKpis,
             'roles' => RequireDeliveryAccess::roles($request->user()), 'managed' => $managed, 'tasks' => $own, 'reviews' => $reviews,
             'employees' => $employees, 'departments' => $departments, 'submissions' => $submissions,
             'people' => DB::table('users')->whereIn('id', $peopleIds)->get(['id', 'name', 'employee_number']),
@@ -416,6 +455,51 @@ class DeliveryController extends Controller
         });
 
         return response()->json(['message' => 'Personal activity started. Your reporting manager will review completed work.']);
+    }
+
+    public function startAllPersonalWork(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'plan_id' => ['required', 'integer'],
+            'reviewer_id' => ['required', 'integer'],
+        ]);
+        $started = 0;
+        DB::transaction(function () use ($request, $data, &$started): void {
+            $plan = DB::table('performance_plans')->where('id', $data['plan_id'])->lockForUpdate()->first();
+            $owner = $request->user()->id;
+            abort_unless($plan && (int) $plan->owner_id === $owner && $plan->published_revision !== null, 403, 'Only the personal plan owner can start this work.');
+            $reviewer = (int) $data['reviewer_id'];
+            $hofWork = app(HofWorkController::class);
+            foreach ($hofWork->activities($plan) as $activity) {
+                $deptId = (int) $activity['department_id'];
+                if ($this->membership($owner, $deptId, 'hof') || ! $this->activeMember($owner, $deptId)) {
+                    continue;
+                }
+                if ($reviewer === $owner || ! $this->activeMember($reviewer, $deptId) || ! $this->reports($owner, $reviewer, $deptId)) {
+                    continue;
+                }
+                $existing = DB::table('work_assignments')->where('plan_id', $plan->id)->where('activity_code', $activity['activity_code'])->lockForUpdate()->first();
+                if ($existing && $this->context($existing, $plan)['valid']) {
+                    continue;
+                }
+                $assignment = $hofWork->writeAssignment($request, $plan, $activity, $owner, [
+                    'due_date' => $activity['due_date'],
+                    'instructions' => $activity['notes'],
+                ]);
+                DB::table('delivery_tasks')
+                    ->where('assignment_id', $assignment->id)
+                    ->where('generation', $assignment->delivery_generation)
+                    ->where('is_active', true)
+                    ->whereNull('parent_task_id')
+                    ->update(['reviewer_id' => $reviewer]);
+                $started++;
+            }
+        });
+
+        return response()->json([
+            'started_count' => $started,
+            'message' => $started > 0 ? "Started {$started} personal activities for supervisor review." : 'All personal activities are already active.',
+        ]);
     }
 
     public function breakdown(Request $request, int $assignment): JsonResponse

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ClipboardList, LoaderCircle, RefreshCw, Search, Target } from 'lucide-react';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { ClipboardList, GitBranch, Link2, LoaderCircle, RefreshCw, Search, Target } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Badge, Empty, ErrorBox, Modal } from '../../components/ui.jsx';
 import MixedAssignmentForm from '../delivery/MixedAssignmentForm.jsx';
@@ -9,8 +9,12 @@ import BreakdownForm from '../delivery/BreakdownForm.jsx';
 import { same, pct } from '../delivery/deliveryFormat.js';
 import './plan-work.css';
 
+const KpiAlignmentModal = lazy(() => import('../alignment/KpiAlignmentModal.jsx'));
+const KpiTraceModal = lazy(() => import('../alignment/KpiTraceModal.jsx'));
+
 export default function PlanWorkWorkspace({ onOpenPlan }) {
   const [data, setData] = useState(null), [error, setError] = useState(null), [modal, setModal] = useState(null);
+  const [alignTarget, setAlignTarget] = useState(null), [traceTarget, setTraceTarget] = useState(null);
   const [department, setDepartment] = useState(''), [query, setQuery] = useState(''), [year, setYear] = useState('');
   const [message, setMessage] = useState(''), [loading, setLoading] = useState(false);
   async function load() {
@@ -104,7 +108,7 @@ export default function PlanWorkWorkspace({ onOpenPlan }) {
       })()}
       {data.kpis.filter(matches).map(kpi => <section className="panel plan-work-kpi" key={`${kpi.plan_id}:${kpi.kpi_code}`}>
       <div className="panel-heading"><div><small>{kpi.plan_code} · {kpi.year} · {data.departments.find(row => same(row.id, kpi.department_id))?.name}{kpi.kpa_category ? ` · ${kpi.kpa_category}` : ''}</small><h2><Target size={18} />{kpi.kpi_title}</h2><p>Plan owner: {name(kpi.owner_id)} · {pct(kpi.personal_weight)} of their plan</p></div>
-        <div className="heading-actions">{onOpenPlan && <button className="btn btn-secondary" onClick={() => onOpenPlan(kpi.plan_id)}>{kpi.can_edit ? 'Edit plan / add activities' : 'View plan'}</button>}{kpi.can_edit ? <button className="btn btn-secondary" disabled={loading} onClick={() => setModal({ kind: 'kpi', row: kpi })}>{kpi.delegation ? 'Edit KPI owner(s)' : 'Assign KPI'}</button> : <Badge>Department view only</Badge>}</div></div>
+        <div className="heading-actions"><button type="button" className="btn btn-secondary btn-small" disabled={loading} onClick={() => setTraceTarget({ planId: kpi.plan_id, kpiCode: kpi.kpi_code, title: kpi.kpi_title })}><GitBranch size={14} />Trace %</button>{kpi.can_edit && <button type="button" className="btn btn-secondary btn-small" disabled={loading} onClick={() => setAlignTarget({ planId: kpi.plan_id, kpiCode: kpi.kpi_code, title: kpi.kpi_title })}><Link2 size={14} />{kpi.aligned_children_count > 0 ? `Linked (${kpi.aligned_children_count})` : 'Link team KPIs'}</button>}{onOpenPlan && <button className="btn btn-secondary" onClick={() => onOpenPlan(kpi.plan_id)}>{kpi.can_edit ? 'Edit plan / add activities' : 'View plan'}</button>}{kpi.can_edit ? <button className="btn btn-secondary" disabled={loading} onClick={() => setModal({ kind: 'kpi', row: kpi })}>{kpi.delegation ? 'Edit KPI owner(s)' : 'Assign KPI'}</button> : <Badge>Department view only</Badge>}</div></div>
       <div className="plan-work-link"><span>Parent KPI</span><strong>{kpi.kpi_title}</strong><span>Recipient(s)</span><strong>{kpi.delegation ? (kpi.delegation.co_owner_ids?.length > 1 ? kpi.delegation.co_owner_ids.map(name).join(', ') : name(kpi.delegation.assignee_id)) : 'Not assigned'}</strong>
         {kpi.delegation && <Badge tone={kpi.valid ? 'mint' : 'draft'}>{kpi.valid ? `${kpi.confirmed_progress}% approved` : 'Assignment needs review'}</Badge>}</div>
       <details><summary>Activities ({kpi.activities.length})</summary>{data.activities.filter(row => row.plan_id === kpi.plan_id && row.kpi_code === kpi.kpi_code).map(row => {
@@ -121,5 +125,7 @@ export default function PlanWorkWorkspace({ onOpenPlan }) {
       */}
       <MixedAssignmentForm kind={modal.kind} row={modal.row} {...recipients(modal.row)} session={responsible} planning apiBase="/planning/work" onClose={() => setModal(null)} onSaved={saved} />
     </Modal>}
+    {alignTarget && <Suspense fallback={null}><KpiAlignmentModal planId={alignTarget.planId} kpiCode={alignTarget.kpiCode} title={alignTarget.title} onClose={() => setAlignTarget(null)} onSaved={async text => { setAlignTarget(null); await load(); setMessage(text); }} /></Suspense>}
+    {traceTarget && <Suspense fallback={null}><KpiTraceModal planId={traceTarget.planId} kpiCode={traceTarget.kpiCode} title={traceTarget.title} onClose={() => setTraceTarget(null)} /></Suspense>}
   </>;
 }

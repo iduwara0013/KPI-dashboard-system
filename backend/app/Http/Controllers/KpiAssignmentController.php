@@ -27,12 +27,21 @@ class KpiAssignmentController extends Controller
             $signature = hash('sha256', json_encode($group->map(fn ($row) => [$row['activity_code'], $row['source_signature']])->values()->all()));
             $eligible = ! $delegation || app(HofWorkController::class)->recipientRole((int) $delegation->owner_id, (int) $delegation->assignee_id, (int) $first['department_id']) === $delegation->recipient_role;
             $activeHof = ! $delegation || WorkReadCache::hasActiveRole((int) $delegation->owner_id, (int) $first['department_id'], 'hof');
-            $confirmed = $group->sum(fn ($row) => $row['activity_weight'] * (($row['source_changed'] ?? false) || ! ($row['assignee_eligible'] ?? true) ? 0 : (float) ($row['assignment']->confirmed_progress ?? 0)));
+            $ownConfirmed = $group->sum(fn ($row) => $row['activity_weight'] * (($row['source_changed'] ?? false) || ! ($row['assignee_eligible'] ?? true) ? 0 : (float) ($row['assignment']->confirmed_progress ?? 0)));
+            $alignmentCtrl = app(KpiAlignmentController::class);
+            $hasAlignments = $alignmentCtrl->hasAlignments((int) $first['plan_id'], (string) $first['kpi_code']);
+            $alignedLinks = $hasAlignments ? (WorkReadCache::kpiAlignmentsByParent()->get(((int) $first['plan_id']).':'.$first['kpi_code']) ?? collect()) : collect();
+            $confirmed = $hasAlignments
+                ? $alignmentCtrl->effectiveKpiProgress((int) $first['plan_id'], (string) $first['kpi_code'])
+                : $ownConfirmed;
             $result[] = [...$first, 'activity' => $first['kpi_title'], 'activities' => $group->values()->all(),
                 'personal_weight' => round($first['kpa_weight'] * $first['kpi_weight'], 8),
                 'source_signature' => $signature, 'delegation' => $delegation,
                 'valid' => $delegation && $activeHof && $eligible && $delegation->source_signature === $signature,
                 'confirmed_progress' => round($confirmed, 4),
+                'own_confirmed_progress' => round($ownConfirmed, 4),
+                'aligned_children_count' => $alignedLinks->count(),
+                'parent_own_weight' => $alignedLinks->isNotEmpty() ? round((float) $alignedLinks->first()->parent_own_weight, 4) : 0.0,
                 'timeliness' => app(TimelinessController::class)->combine($group->map(fn ($row) => ['weight' => $row['activity_weight'], 'timeliness' => ($row['source_changed'] ?? false) || ! ($row['assignee_eligible'] ?? true) ? null : ($row['timeliness'] ?? null)])->all()),
             ];
         }

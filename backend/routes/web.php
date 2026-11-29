@@ -7,6 +7,7 @@ use App\Http\Controllers\EvidenceAttachmentController;
 use App\Http\Controllers\ExcelPlanImportController;
 use App\Http\Controllers\ExtraWorkController;
 use App\Http\Controllers\HofWorkController;
+use App\Http\Controllers\KpiAlignmentController;
 use App\Http\Controllers\KpiAssignmentController;
 use App\Http\Controllers\KpiHandoffController;
 use App\Http\Controllers\MdDashboardController;
@@ -46,6 +47,12 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->whereNumber('notification');
     });
     Route::get('/md/workspace', [MdDashboardController::class, 'workspace'])->middleware('auth');
+    Route::middleware('auth')->prefix('kpi-alignments')->group(function () {
+        Route::get('/workspace', [KpiAlignmentController::class, 'workspace']);
+        Route::post('/sync', [KpiAlignmentController::class, 'sync'])->middleware('throttle:30,1');
+        Route::delete('/{alignment}', [KpiAlignmentController::class, 'destroy'])->whereNumber('alignment')->middleware('throttle:30,1');
+        Route::get('/trace', [KpiAlignmentController::class, 'trace']);
+    });
     Route::middleware('auth')->prefix('kpi-results')->group(function () {
         Route::get('/workspace', [MonthlyKpiResultController::class, 'workspace']);
         Route::post('/submit', [MonthlyKpiResultController::class, 'submit'])->middleware('throttle:30,1');
@@ -111,6 +118,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/kpi-handoffs', [KpiHandoffController::class, 'assign'])->middleware('throttle:30,1');
         Route::post('/kpi-handoffs/{handoff}', [KpiHandoffController::class, 'change'])->whereNumber('handoff')->middleware('throttle:30,1');
         Route::post('/personal-plan/start', [DeliveryController::class, 'startPersonalWork'])->middleware('throttle:30,1');
+        Route::post('/personal-plan/start-all', [DeliveryController::class, 'startAllPersonalWork'])->middleware('throttle:30,1');
         Route::post('/assignments/{assignment}/co-owners', [DeliveryController::class, 'assignCoOwners'])->whereNumber('assignment')->middleware('throttle:30,1');
         Route::put('/assignments/{assignment}/tasks', [DeliveryController::class, 'breakdown'])->whereNumber('assignment')->middleware('throttle:30,1');
         Route::put('/tasks/{task}/deadline', [DeliveryController::class, 'extendDeadline'])->whereNumber('task')->middleware('throttle:30,1');

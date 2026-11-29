@@ -132,13 +132,21 @@ class PersonalAllocationController extends Controller
         $publishedPlansByOwner = WorkReadCache::remember('alloc:published-plans:'.$year, fn () => DB::table('performance_plans')
             ->where('year', $year)->whereNotNull('published_revision')->get()->groupBy('owner_id'));
         $memberships = WorkReadCache::allMemberships();
+        $alignment = app(KpiAlignmentController::class);
         foreach ($publishedPlansByOwner->get($owner) ?? collect() as $plan) {
             $rows = app(KpiAssignmentController::class)->rowsForPlan($plan);
             foreach (collect($rows)->groupBy('kpa_code') as $group) {
                 $first = $group->first();
                 $memRow = $memberships->get($owner.':'.$first['department_id']);
                 $active = $memRow !== null && (bool) $memRow->dept_active && in_array($memRow->responsibility, ['hof', 'manager', 'employee'], true);
-                $progress = $group->sum(fn ($row) => $row['kpi_weight'] * $row['activity_weight'] * (($row['source_changed'] || ! $row['assignee_eligible']) ? 0 : (float) ($row['assignment']->confirmed_progress ?? 0)));
+                $progress = $group->groupBy('kpi_code')->sum(function ($kpiGroup, $kpiCode) use ($plan, $alignment): float {
+                    $kpiWeight = (float) $kpiGroup->first()['kpi_weight'];
+                    if ($alignment->hasAlignments((int) $plan->id, (string) $kpiCode)) {
+                        return $kpiWeight * $alignment->effectiveKpiProgress((int) $plan->id, (string) $kpiCode);
+                    }
+
+                    return $kpiGroup->sum(fn ($row) => $row['kpi_weight'] * $row['activity_weight'] * (($row['source_changed'] || ! $row['assignee_eligible']) ? 0 : (float) ($row['assignment']->confirmed_progress ?? 0)));
+                });
                 $kind = $memRow !== null && $memRow->responsibility === 'hof' ? 'HOF responsibility' : 'Personal plan responsibility';
                 $source = $this->source('hof:'.$plan->id.':'.$first['kpa_code'], $kind, $first['kpa_title'], $first['department_id'], $active, json_encode($group->pluck('source_signature')->all()), $progress, app(TimelinessController::class)->combine($group->map(fn ($row) => ['weight' => $row['kpi_weight'] * $row['activity_weight'], 'timeliness' => ($row['source_changed'] || ! $row['assignee_eligible']) ? null : ($row['timeliness'] ?? null)])->all()));
                 $source['suggested_weight'] = $first['kpa_weight'];

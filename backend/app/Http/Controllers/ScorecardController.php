@@ -130,18 +130,39 @@ class ScorecardController extends Controller
             return strcmp($a['balance_scorecard'].$a['kpa_code'], $b['balance_scorecard'].$b['kpa_code']);
         });
 
+        $alignmentCtrl = app(KpiAlignmentController::class);
         foreach ($kpaGroups as $kpa) {
             $kpaWeightPct = $totalWeight > 0 ? round(($kpa['raw_weight'] / $totalWeight) * 100, 2) : 0.0;
-            $kpaConfirmedWeighted = array_sum(array_column($kpa['kpis'], 'confirmed_weighted'));
-            $kpaConfirmedPct = $kpa['raw_weight'] > 0 ? round($kpaConfirmedWeighted / $kpa['raw_weight'], 2) : 0.0;
+            $kpaConfirmedWeighted = 0.0;
+            $kpiComputed = [];
             foreach ($kpa['kpis'] as $kpi) {
+                $kpiRaw = $kpi['raw_weight'];
+                $hasAlign = $kpa['source_kind'] === 'Annual Plan'
+                    && $alignmentCtrl->hasAlignments((int) $kpa['plan_id'], (string) $kpi['kpi_code']);
+                $kpiConfirmedPct = $hasAlign
+                    ? round($alignmentCtrl->effectiveKpiProgress((int) $kpa['plan_id'], (string) $kpi['kpi_code'], 'confirmed_progress'), 2)
+                    : ($kpiRaw > 0 ? round($kpi['confirmed_weighted'] / $kpiRaw, 2) : 0.0);
+                $kpiReportedPct = $hasAlign
+                    ? round($alignmentCtrl->effectiveKpiProgress((int) $kpa['plan_id'], (string) $kpi['kpi_code'], 'reported_progress'), 2)
+                    : ($kpiRaw > 0 ? round($kpi['reported_weighted'] / $kpiRaw, 2) : 0.0);
+                $kpiConfirmedW = $hasAlign ? ($kpiRaw * $kpiConfirmedPct) : $kpi['confirmed_weighted'];
+                $kpiReportedW = $hasAlign ? ($kpiRaw * $kpiReportedPct) : $kpi['reported_weighted'];
+                $kpaConfirmedWeighted += $kpiConfirmedW;
+                $kpiComputed[] = [$kpi, $kpiConfirmedPct, $kpiReportedPct, $kpiConfirmedW, $kpiReportedW, $hasAlign];
+            }
+            $kpaConfirmedPct = $kpa['raw_weight'] > 0 ? round($kpaConfirmedWeighted / $kpa['raw_weight'], 2) : 0.0;
+            foreach ($kpiComputed as [$kpi, $kpiConfirmedPct, $kpiReportedPct, $kpiConfirmedW, $kpiReportedW, $hasAlign]) {
                 $kpiRaw = $kpi['raw_weight'];
                 $kpiWeightPct = $totalWeight > 0 ? round(($kpiRaw / $totalWeight) * 100, 2) : 0.0;
                 $kpiWithinKpaPct = $kpa['raw_weight'] > 0 ? round(($kpiRaw / $kpa['raw_weight']) * 100, 2) : 0.0;
-                $kpiConfirmedPct = $kpiRaw > 0 ? round($kpi['confirmed_weighted'] / $kpiRaw, 2) : 0.0;
-                $kpiReportedPct = $kpiRaw > 0 ? round($kpi['reported_weighted'] / $kpiRaw, 2) : 0.0;
-                $kpiAchievedContribution = $totalWeight > 0 ? round(($kpi['confirmed_weighted'] / $totalWeight), 2) : 0.0;
-                $kpiReportedContribution = $totalWeight > 0 ? round(($kpi['reported_weighted'] / $totalWeight), 2) : 0.0;
+                $kpiAchievedContribution = $totalWeight > 0 ? round(($kpiConfirmedW / $totalWeight), 2) : 0.0;
+                $kpiReportedContribution = $totalWeight > 0 ? round(($kpiReportedW / $totalWeight), 2) : 0.0;
+                $alignedCount = $hasAlign
+                    ? (WorkReadCache::kpiAlignmentsByParent()->get(((int) $kpa['plan_id']).':'.$kpi['kpi_code'])?->count() ?? 0)
+                    : 0;
+                $alignedTo = $kpa['source_kind'] === 'Annual Plan'
+                    ? $alignmentCtrl->parentAlignmentsForChild((int) $kpa['plan_id'], (string) $kpi['kpi_code'])
+                    : [];
 
                 $overallConfirmed += $kpiAchievedContribution;
                 $overallReported += $kpiReportedContribution;
@@ -180,6 +201,7 @@ class ScorecardController extends Controller
 
                 $rows[] = [
                     'ref' => $refCounter++,
+                    'plan_id' => $kpa['plan_id'],
                     'balance_scorecard' => $kpa['balance_scorecard'],
                     'department_id' => $kpa['department_id'],
                     'department_name' => $kpa['department_name'],
@@ -201,6 +223,8 @@ class ScorecardController extends Controller
                     'confirmed_progress' => $kpiConfirmedPct,
                     'reported_progress' => $kpiReportedPct,
                     'achieved_contribution_pct' => $kpiAchievedContribution,
+                    'aligned_children_count' => $alignedCount,
+                    'aligned_to' => $alignedTo,
                     'activities' => $activities,
                 ];
             }

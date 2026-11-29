@@ -29,6 +29,8 @@ class MdDashboardController extends Controller
         $people = DB::table('users')->get(['id', 'name', 'designation'])->keyBy('id');
         $rows = [];
         $tasksByAsgn = WorkReadCache::activeTasksByAssignment();
+        $alignmentCtrl = app(KpiAlignmentController::class);
+        $alignmentsByParent = WorkReadCache::kpiAlignmentsByParent();
         foreach (DB::table('performance_plans')->where('year', $year)->when($owner, fn ($query) => $query->where('owner_id', $owner))->whereNotNull('published_revision')->get() as $plan) {
             foreach (app(KpiAssignmentController::class)->rowsForPlan($plan) as $row) {
                 $assignment = $row['assignment'];
@@ -38,18 +40,36 @@ class MdDashboardController extends Controller
                     : collect();
                 $ready = $tasks->isNotEmpty() && abs($tasks->whereNull('parent_task_id')->sum('weight') - 1) < 0.00005
                     && ! $tasks->contains(fn ($task) => ! app(DeliveryController::class)->taskEligible($task, $assignment));
-                $approved = $valid && $ready ? (float) $assignment->confirmed_progress : 0;
+                $ownApproved = $valid && $ready ? (float) $assignment->confirmed_progress : 0.0;
+                $ownReported = $assignment ? (float) $assignment->reported_progress : 0.0;
+                $alignLinks = $alignmentsByParent->get(((int) $plan->id).':'.$row['kpi_code']) ?? collect();
+                $alignedCount = $alignLinks->count();
+                if ($alignedCount > 0) {
+                    $parentOwnW = (float) ($alignLinks->first()->parent_own_weight ?? 0);
+                    $kpiEffApproved = $alignmentCtrl->effectiveKpiProgress((int) $plan->id, (string) $row['kpi_code'], 'confirmed_progress');
+                    $kpiEffReported = $alignmentCtrl->effectiveKpiProgress((int) $plan->id, (string) $row['kpi_code'], 'reported_progress');
+                    $kpiOwnApproved = $alignmentCtrl->ownKpiProgress((int) $plan->id, (string) $row['kpi_code'], 'confirmed_progress');
+                    $kpiOwnReported = $alignmentCtrl->ownKpiProgress((int) $plan->id, (string) $row['kpi_code'], 'reported_progress');
+                    $childrenApprovedPart = max(0.0, $kpiEffApproved - ($parentOwnW * $kpiOwnApproved));
+                    $childrenReportedPart = max(0.0, $kpiEffReported - ($parentOwnW * $kpiOwnReported));
+                    $approved = round(min(100.0, ($parentOwnW * $ownApproved) + $childrenApprovedPart), 4);
+                    $reported = round(min(100.0, ($parentOwnW * $ownReported) + $childrenReportedPart), 4);
+                } else {
+                    $approved = $ownApproved;
+                    $reported = $ownReported;
+                }
                 $due = $assignment?->due_date ? substr((string) $assignment->due_date, 0, 10) : $row['due_date'];
                 $pending = $valid && $ready ? $tasks->where('status', 'submitted')->count() : 0;
                 $rows[] = [
-                    'key' => $plan->id.':'.$row['activity_code'], 'plan_code' => $plan->code,
+                    'key' => $plan->id.':'.$row['activity_code'], 'plan_id' => (int) $plan->id, 'plan_code' => $plan->code,
+                    'kpi_code' => $row['kpi_code'], 'aligned_children_count' => $alignedCount,
                     'owner_id' => (int) $plan->owner_id, 'owner_name' => $people[$plan->owner_id]->name ?? 'Previous HOF',
                     'department_id' => $row['department_id'], 'kpa' => $row['kpa_title'], 'kpi' => $row['kpi_title'],
                     'source_document' => $row['source_document'] ?? null,
                     'activity' => $row['activity'], 'code' => $row['activity_code'], 'weight' => $row['personal_weight'],
                     'assignee' => $assignment ? ($people[$assignment->assignee_id]->name ?? 'Previous owner') : null,
                     'timeliness' => $valid && $ready ? ($row['timeliness'] ?? null) : null,
-                    'approved' => $approved, 'reported' => $assignment ? (float) $assignment->reported_progress : 0,
+                    'approved' => $approved, 'reported' => $reported,
                     'due_date' => $due, 'overdue' => $ready && $valid ? $tasks->filter(fn ($task) => ! $tasks->contains('parent_task_id', $task->id))->contains(fn ($task) => app(WorkChangeController::class)->overdue($task, $assignment)) : ($approved < 100 && $due && $due < now()->toDateString()),
                     'pending' => $pending, 'needs_review' => (bool) ($assignment && (! $valid || ($tasks->isNotEmpty() && ! $ready))),
                     'tasks' => $tasks->map(fn ($task) => [

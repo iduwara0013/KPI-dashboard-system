@@ -1,6 +1,6 @@
 import Timeliness from '../../components/Timeliness.jsx';
 import WorkSource from './WorkSource.jsx';
-import { ArrowRight, Building2, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, Clock3, Eye, FolderOpen, Send, Target, User, UserCheck, Users } from 'lucide-react';
+import { ArrowRight, Building2, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, Clock3, Eye, FolderOpen, Link2, Send, Target, User, UserCheck, Users } from 'lucide-react';
 import { InfoDetails } from '../../components/ui.jsx';
 import { Progress, TaskBadge } from './DeliveryUi.jsx';
 import { pct, editable } from './deliveryFormat.js';
@@ -23,6 +23,7 @@ export default function TaskCard({ task, reviewing, person, department, submissi
       <div className="task-card-topline"><span className="task-card-type"><ClipboardList size={15} /> {task.parent?.execution_mode === 'operational' ? `OPERATIONAL / SLA #${task.id}` : `TASK #${task.id}`}</span><TaskBadge task={task} /><span className="task-card-department"><Building2 size={14} />{department(task.parent.department_id)}</span></div>
       <h3>{task.title}</h3>
       <WorkSource row={task.parent} />
+      {Array.isArray(task.aligned_to) && task.aligned_to.length > 0 && <div className="aligned-to-pill"><Link2 size={12} />Aligned to: {task.aligned_to.map(p => `${p.parent_kpi_title} (${p.parent_owner_name} · ${p.weight_pct}%)`).join(', ')}</div>}
       {Array.isArray(task.blocked_incidents) && task.blocked_incidents.length > 0 && <div className="task-replacement-note"><strong>Protected — External service incident reported</strong>Blocked by {task.blocked_incidents[0].responsible_department_name}: {task.blocked_incidents[0].title} ({task.blocked_incidents[0].status}). Your performance score is protected.</div>}
       <div className="task-card-facts">
         <div className="task-card-fact"><span className="task-card-fact-icon"><User size={18} /></span><div><small>{task.co_owner_ids?.length > 1 ? `Shared co-owners (${task.co_owner_ids.length})` : 'Task owner'}</small><strong>{task.co_owner_ids?.length > 1 ? task.co_owner_ids.map(person).join(', ') : person(task.assignee_id)}</strong></div></div>

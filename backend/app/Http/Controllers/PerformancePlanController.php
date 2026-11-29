@@ -151,8 +151,14 @@ class PerformancePlanController extends Controller
     {
         $this->requireEditor($request);
         $this->requireManagedPlan($request, $plan);
-        $request->validate(['revision' => ['required', 'integer', 'min:1']]);
-        DB::transaction(function () use ($request, $plan): void {
+        $request->validate([
+            'revision' => ['required', 'integer', 'min:1'],
+            'auto_activate' => ['sometimes', 'boolean'],
+        ]);
+        $autoActivate = $request->boolean('auto_activate');
+        $activatedCount = 0;
+
+        DB::transaction(function () use ($request, $plan, $autoActivate, &$activatedCount): void {
             $record = DB::table('performance_plans')->where('id', $plan)->lockForUpdate()->first();
             abort_unless($record, 404);
             abort_unless((int) $record->revision === (int) $request->integer('revision'), 409, 'Someone changed this plan. Reload it before publishing.');
@@ -172,9 +178,85 @@ class PerformancePlanController extends Controller
                 'hof_department_ids' => $memberships->where('responsibility', 'hof')->pluck('department_id')->map(fn ($id) => (int) $id)->all(),
             ] : [];
             $this->recordVersion($request, $plan, 'published', [], $metadata);
+
+            if ($autoActivate) {
+                $activatedCount = $this->autoActivatePersonalPlan($request, $plan, (int) $record->owner_id);
+            }
         });
 
-        return response()->json(['id' => $plan]);
+        return response()->json([
+            'id' => $plan,
+            'auto_activated_count' => $activatedCount,
+        ]);
+    }
+
+    private function autoActivatePersonalPlan(Request $request, int $planId, int $ownerId): int
+    {
+        $publishedPlan = DB::table('performance_plans')->find($planId);
+        if (! $publishedPlan || $publishedPlan->published_revision === null) {
+            return 0;
+        }
+        $hofWork = app(HofWorkController::class);
+        $delivery = app(DeliveryController::class);
+        $activities = $hofWork->activities($publishedPlan);
+        $count = 0;
+
+        foreach ($activities as $activity) {
+            $deptId = (int) $activity['department_id'];
+            // Skip HOF-owned departments (HOFs assign from their HOF workspace)
+            $isHof = DB::table('department_memberships')
+                ->where('user_id', $ownerId)
+                ->where('department_id', $deptId)
+                ->where('responsibility', 'hof')
+                ->exists();
+            if ($isHof) {
+                continue;
+            }
+
+            // Only auto-start when there is a single unambiguous active immediate supervisor
+            $managers = DB::table('reporting_relationships as r')
+                ->join('users as u', 'u.id', '=', 'r.manager_id')
+                ->join('department_memberships as m', function ($join): void {
+                    $join->on('m.user_id', '=', 'r.manager_id')->on('m.department_id', '=', 'r.department_id');
+                })
+                ->where('r.user_id', $ownerId)
+                ->where('r.department_id', $deptId)
+                ->where('u.is_active', true)
+                ->where('u.system_role', 'member')
+                ->whereIn('m.responsibility', ['hof', 'manager', 'employee'])
+                ->pluck('u.id')
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id !== $ownerId)
+                ->unique()
+                ->values();
+
+            if ($managers->count() !== 1) {
+                continue;
+            }
+            $reviewerId = $managers->first();
+
+            $existing = DB::table('work_assignments')
+                ->where('plan_id', $planId)
+                ->where('activity_code', $activity['activity_code'])
+                ->first();
+            if ($existing && $delivery->context($existing, $publishedPlan)['valid']) {
+                continue;
+            }
+
+            $assignment = $hofWork->writeAssignment($request, $publishedPlan, $activity, $ownerId, [
+                'due_date' => $activity['due_date'],
+                'instructions' => $activity['notes'],
+            ]);
+            DB::table('delivery_tasks')
+                ->where('assignment_id', $assignment->id)
+                ->where('generation', $assignment->delivery_generation)
+                ->where('is_active', true)
+                ->whereNull('parent_task_id')
+                ->update(['reviewer_id' => $reviewerId]);
+            $count++;
+        }
+
+        return $count;
     }
 
     public function clonePlan(Request $request, int $plan): JsonResponse
@@ -348,6 +430,7 @@ class PerformancePlanController extends Controller
             DB::table('service_incidents')->whereIn('blocked_task_id', $taskIds)->update(['blocked_task_id' => null]);
             DB::table('service_incidents')->whereIn('work_assignment_id', $assignmentIds)->update(['work_assignment_id' => null]);
             DB::table('source_documents')->where('plan_id', $plan)->delete();
+            DB::table('kpi_alignments')->where('parent_plan_id', $plan)->orWhere('child_plan_id', $plan)->delete();
             DB::table('assignment_co_owners')->whereIn('work_assignment_id', $assignmentIds)->delete();
             DB::table('kpi_delegation_co_owners')->whereIn('kpi_delegation_id', $details['delegation_ids'])->delete();
             DB::table('delivery_tasks')->whereIn('assignment_id', $assignmentIds)->delete();

@@ -1,11 +1,11 @@
 import { useId, useMemo, useState } from 'react';
-import { ArrowRight, Building2, ChevronDown, ClipboardList, FolderTree, Search, Target, UserCheck } from 'lucide-react';
+import { ArrowRight, Building2, ChevronDown, ClipboardList, FolderTree, GitBranch, Link2, Search, Target, UserCheck } from 'lucide-react';
 import { Badge, Empty } from '../../components/ui.jsx';
 import './breakdown.css';
 
 const pct = value => `${Number((Number(value) * 100).toFixed(2))}%`;
 
-export default function PlanBreakdown({ activities, departmentOf, assigneeOf, onAssign, onAssignKpi, onAssignKpa, onAssignScorecard }) {
+export default function PlanBreakdown({ activities, departmentOf, assigneeOf, onAssign, onAssignKpi, onAssignKpa, onAssignScorecard, onLinkKpi, onTraceKpi }) {
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState(new Set());
   const [expandedDetails, setExpandedDetails] = useState(new Set());
@@ -103,7 +103,11 @@ export default function PlanBreakdown({ activities, departmentOf, assigneeOf, on
                   <span className="plan-node-copy"><span className="breakdown-type kpi-type">KPI · {kpi.activities.length} activities</span><h3>{kpi.kpi_title}</h3></span>
                   <Weight value={kpi.kpi_weight} label="within KPA" tone="kpi" /><ChevronDown size={18} className={`breakdown-chevron ${open ? '' : 'closed'}`} />
                 </button>
-                {onAssignKpi && <button className="btn btn-secondary btn-small plan-owner-button" onClick={() => onAssignKpi(kpi)}>{kpi.delegation ? 'Edit KPI owner' : 'Assign KPI'}<ArrowRight size={14} /></button>}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {onLinkKpi && <button type="button" className="btn btn-secondary btn-small" onClick={() => onLinkKpi(kpi)}><Link2 size={13} />Link team KPIs</button>}
+                  {onTraceKpi && <button type="button" className="btn btn-secondary btn-small" onClick={() => onTraceKpi(kpi)}><GitBranch size={13} />Trace %</button>}
+                  {onAssignKpi && <button className="btn btn-secondary btn-small plan-owner-button" onClick={() => onAssignKpi(kpi)}>{kpi.delegation ? 'Edit KPI owner' : 'Assign KPI'}<ArrowRight size={14} /></button>}
+                </div>
               </div>
               {open && <div className="plan-kpi-body" id={panelId(key)}>
                 <details className="plan-target-details"><summary>KPI target details <span>{pct(Number(area.kpa_weight) * Number(kpi.kpi_weight))} of personal plan</span></summary>

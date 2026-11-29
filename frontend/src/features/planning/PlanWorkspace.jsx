@@ -408,6 +408,8 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
   const [expanded, setExpanded] = useState(new Set());
   const [busy, setBusy] = useState(false), [error, setError] = useState(null);
   const [confirmPublish, setConfirmPublish] = useState(false), [remove, setRemove] = useState(null);
+  const ownerIsNonHof = data.memberships.some(m => sameId(m.user_id, draft.owner_id) && m.responsibility !== 'hof');
+  const [autoActivate, setAutoActivate] = useState(ownerIsNonHof);
   const dirty = JSON.stringify(draft) !== JSON.stringify(detail.plan);
   const editor = detail.can_edit;
   const owner = ownerOf(data, draft.owner_id);
@@ -457,7 +459,12 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
   }
   async function publish() {
     setBusy(true); setError(null);
-    try { await request(`/planning/plans/${draft.id}/publish`, { method: 'POST', body: { revision: draft.revision } }); setConfirmPublish(false); await onSaved(draft.id, 'Plan published. The plan owner can now view this version.'); }
+    try {
+      const res = await request(`/planning/plans/${draft.id}/publish`, { method: 'POST', body: { revision: draft.revision, auto_activate: autoActivate } });
+      setConfirmPublish(false);
+      const suffix = res?.auto_activated_count > 0 ? ` ${res.auto_activated_count} personal activities auto-started for supervisor review.` : '';
+      await onSaved(draft.id, `Plan published. The plan owner can now view this version.${suffix}`);
+    }
     catch (err) { setConfirmPublish(false); setError(err); }
     finally { setBusy(false); }
   }
@@ -489,7 +496,7 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
       <section className={`publication-check panel ${!issues.length && !dirty ? 'publication-ready' : ''}`}><div><ShieldCheck size={20} /><div><h3>{dirty ? 'Save to check publication readiness' : issues.length ? `${issues.length} item${issues.length === 1 ? '' : 's'} to resolve before publishing` : 'Ready to publish'}</h3><p>{dirty ? 'Your current edits have not been saved or validated for publication.' : issues.length ? 'Drafts can stay incomplete. Resolve these details before publishing.' : 'The saved allocation and required KPI fields are complete.'}</p></div></div>{!dirty && issues.length > 0 && <ul>{issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>}</section>
       <div className="plan-save-bar"><div><span className={dirty ? 'unsaved-dot' : 'saved-dot'} />{dirty ? 'Unsaved changes' : `Saved version ${draft.revision}`}<small>{draft.status === 'published' ? 'Published' : 'Draft'}</small></div><div><button type="submit" form="performance-plan-form" className="btn btn-secondary" disabled={busy || !dirty}>{busy ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}Save draft</button><button className="btn btn-primary" disabled={busy || dirty || issues.length > 0 || draft.status === 'published'} onClick={() => setConfirmPublish(true)}><Send size={16} />Publish plan</button></div></div>
     </>}
-    {confirmPublish && <Modal title="Publish this performance plan?" subtitle={`${draft.code} · version ${draft.revision}`} onClose={() => { if (!busy) setConfirmPublish(false); }}><div className="modal-body"><p className="confirm-copy">This publishes the saved plan for <strong>{owner?.name}</strong>. The plan owner will see this version. Future edits will start a new draft while this published version stays available.</p></div><div className="modal-footer"><button className="btn btn-secondary" disabled={busy} onClick={() => setConfirmPublish(false)}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={publish}>{busy ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}Publish now</button></div></Modal>}
+    {confirmPublish && <Modal title="Publish this performance plan?" subtitle={`${draft.code} · version ${draft.revision}`} onClose={() => { if (!busy) setConfirmPublish(false); }}><div className="modal-body"><p className="confirm-copy">This publishes the saved plan for <strong>{owner?.name}</strong>. The plan owner will see this version. Future edits will start a new draft while this published version stays available.</p>{ownerIsNonHof && <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 13, cursor: 'pointer' }}><input type="checkbox" checked={autoActivate} onChange={e => setAutoActivate(e.target.checked)} /><span>Auto-start personal activities with immediate supervisor as reviewer (when a single reporting manager exists)</span></label>}</div><div className="modal-footer"><button className="btn btn-secondary" disabled={busy} onClick={() => setConfirmPublish(false)}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={publish}>{busy ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}Publish now</button></div></Modal>}
     {remove && <Modal title="Remove this responsibility?" subtitle="The removal is recorded when you save the draft." onClose={() => setRemove(null)}><div className="modal-body"><p className="confirm-copy"><strong>{remove.label}</strong> and its child items will be removed from the current draft. Previously saved revisions remain in the history.</p></div><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setRemove(null)}>Keep item</button><button className="btn btn-primary" onClick={() => { remove.action(); setRemove(null); }}>Remove from draft</button></div></Modal>}
   </>;
 }

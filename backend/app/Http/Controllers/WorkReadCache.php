@@ -118,4 +118,35 @@ class WorkReadCache
             ->orderBy('id')
             ->get());
     }
+
+    /** Load all kpi_alignments once per GET request. */
+    public static function allKpiAlignments(): Collection
+    {
+        return self::remember('shared:kpi-alignments', fn () => DB::table('kpi_alignments')
+            ->orderBy('id')
+            ->get());
+    }
+
+    /** Group kpi_alignments by parent "{plan_id}:{kpi_code}". */
+    public static function kpiAlignmentsByParent(): Collection
+    {
+        return self::remember('shared:kpi-alignments-by-parent', fn () => self::allKpiAlignments()
+            ->groupBy(fn ($row) => ((int) $row->parent_plan_id).':'.$row->parent_kpi_code));
+    }
+
+    /** Group kpi_alignments by child "{plan_id}:{kpi_code}". */
+    public static function kpiAlignmentsByChild(): Collection
+    {
+        return self::remember('shared:kpi-alignments-by-child', fn () => self::allKpiAlignments()
+            ->groupBy(fn ($row) => ((int) $row->child_plan_id).':'.$row->child_kpi_code));
+    }
+
+    /** Load all published performance_plans keyed by id once per GET request. */
+    public static function publishedPlansById(): Collection
+    {
+        return self::remember('shared:published-plans-by-id', fn () => DB::table('performance_plans')
+            ->whereNotNull('published_revision')
+            ->get()
+            ->keyBy('id'));
+    }
 }
