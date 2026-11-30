@@ -15,13 +15,13 @@
 .app-shell .workspace-utility-link.nav-active{color:#fff}
 .app-shell .workspace-utility-link>svg{flex-shrink:0}
 .app-shell .workspace-section-tabs{display:flex;align-items:center;gap:5px;padding:6px;border:1px solid var(--theme-line,#dfe7f0);border-radius:12px;background:var(--theme-raised,#eaf0f7);margin:0 0 19px;overflow-x:auto}
-.app-shell .workspace-section-tabs>a{display:inline-flex;align-items:center;justify-content:center;gap:9px;flex:1;padding:12px 16px;border:1px solid transparent;border-radius:8px;color:var(--theme-muted,#68809c);min-height:46px;font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
-.app-shell .workspace-section-tabs>a>svg{flex-shrink:0}
-.app-shell .workspace-section-tabs>a>small{display:grid;place-items:center;min-width:22px;height:21px;padding:0 6px;background:var(--theme-raised,#dfe7f1);border-radius:6px;color:var(--theme-muted,#627e9c);font-size:12px;font-weight:650}
-.app-shell .workspace-section-tabs>a:hover{background:var(--theme-raised,#f6f9fd);color:var(--theme-ink,#3e5e80)}
-.app-shell .workspace-section-tabs>a.is-active{background:var(--theme-surface,#fff);border-color:var(--theme-line,#dbe5f0);color:var(--theme-red,#a52f28);box-shadow:0 2px 6px #203a5810}
-.app-shell .workspace-section-tabs>a.is-active>small{background:var(--theme-raised,#fff0ed);color:var(--theme-red,#b33b31)}
-.app-shell .workspace-section-tabs>a:focus-visible{outline:2px solid #b83128;outline-offset:-2px}
+.app-shell .workspace-section-tabs>:is(a,span,button){display:inline-flex;align-items:center;justify-content:center;gap:9px;flex:1;padding:12px 16px;border:1px solid transparent;border-radius:8px;color:var(--theme-muted,#68809c);min-height:46px;font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
+.app-shell .workspace-section-tabs>:is(a,span,button)>svg{flex-shrink:0}
+.app-shell .workspace-section-tabs>:is(a,span,button)>small{display:grid;place-items:center;min-width:22px;height:21px;padding:0 6px;background:var(--theme-raised,#dfe7f1);border-radius:6px;color:var(--theme-muted,#627e9c);font-size:12px;font-weight:650}
+.app-shell .workspace-section-tabs>:is(a,button):hover{background:var(--theme-raised,#f6f9fd);color:var(--theme-ink,#3e5e80)}
+.app-shell .workspace-section-tabs>:is(a,span,button).is-active{background:var(--theme-surface,#fff);border-color:var(--theme-line,#dbe5f0);color:var(--theme-red,#a52f28);box-shadow:0 2px 6px #203a5810}
+.app-shell .workspace-section-tabs>:is(a,span,button).is-active>small{background:var(--theme-raised,#fff0ed);color:var(--theme-red,#b33b31)}
+.app-shell .workspace-section-tabs>:is(a,button):focus-visible{outline:2px solid #b83128;outline-offset:-2px}
 .app-shell .workspace-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:24px 0}
 .app-shell .workspace-shortcuts>a{display:flex;align-items:flex-start;gap:13px;padding:22px;border:1px solid var(--theme-line,#dfe7f0);border-radius:13px;background:var(--theme-surface,#fff);text-decoration:none;box-shadow:0 4px 18px #243b5305;transition:border-color .15s,box-shadow .15s;min-width:0}
 .app-shell .workspace-shortcuts>a:hover{border-color:var(--theme-line,#b8cadd);box-shadow:0 6px 22px #243b5310}
@@ -32,5 +32,5 @@
 .app-shell .workspace-shortcuts p{font-size:14px;color:var(--theme-muted,#748ba4);line-height:1.8;margin:0}
 .app-shell .workspace-shortcuts>a>svg{flex-shrink:0;color:var(--theme-muted,#8b9fb6);margin-top:11px}
 .app-shell .workspace-shortcuts>a:focus-visible{outline:2px solid #af352c;outline-offset:2px}
-@media(max-width:700px){.app-shell .workspace-section-tabs{padding:5px;gap:3px}.app-shell .workspace-section-tabs>a{padding:11px 12px;gap:7px;font-size:14px;flex-shrink:0;flex-basis:auto}.app-shell .workspace-shortcuts{grid-template-columns:1fr}.app-shell .workspace-shortcuts>a{padding:19px}}
-@media(prefers-reduced-motion:reduce){.app-shell .workspace-section-tabs>a,.app-shell .workspace-shortcuts>a{transition:none}}
+@media(max-width:700px){.app-shell .workspace-section-tabs{padding:5px;gap:3px}.app-shell .workspace-section-tabs>:is(a,span,button){padding:11px 12px;gap:7px;font-size:14px;flex-shrink:0;flex-basis:auto}.app-shell .workspace-shortcuts{grid-template-columns:1fr}.app-shell .workspace-shortcuts>a{padding:19px}}
+@media(prefers-reduced-motion:reduce){.app-shell .workspace-section-tabs>:is(a,span,button),.app-shell .workspace-shortcuts>a{transition:none}}

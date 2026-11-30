@@ -236,6 +236,7 @@ class DeliveryController extends Controller
                 'co_owner_ids' => $parentCoOwnerIds,
                 'department_id' => (int) $assignment->department_id, 'activity' => $activity['activity'] ?? $assignment->activity_code,
                 'activity_code' => $assignment->activity_code, 'kpa_title' => $activity['kpa_title'] ?? '', 'kpi_title' => $activity['kpi_title'] ?? '',
+                'kpa_category' => $activity['kpa_category'] ?? null,
                 'source_document' => $activity['source_document'] ?? null,
                 'execution_mode' => $activity['execution_mode'] ?? 'delivery',
                 'sla_hours' => $activity['sla_hours'] ?? null,

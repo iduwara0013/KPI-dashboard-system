@@ -319,10 +319,10 @@ class ExcelPlanImportController extends Controller
                 if (! isset($map['category']) && (str_contains($lower, 'balance scorecard') || str_contains($lower, 'balanced scorecard') || str_contains($lower, 'perspective') || str_contains($lower, 'තුලිත ලකුණු') || str_contains($lower, 'දෘෂ්ටි'))) {
                     $map['category'] = $col;
                     $hits++;
-                } elseif (! isset($map['kpa']) && (str_contains($lower, 'key performance area') || $lower === 'kpa' || str_contains($lower, 'ප්‍රධාන කාර්ය සාධන') || str_contains($lower, 'කාර්ය සාධන ක්ෂේත්‍ර'))) {
+                } elseif (! isset($map['kpa']) && (str_contains($lower, 'key performance area') || str_contains($lower, 'key result area') || str_contains($lower, 'kpa') || str_contains($lower, 'kra') || str_contains($lower, 'ප්‍රධාන කාර්ය සාධන') || str_contains($lower, 'කාර්ය සාධන ක්ෂේත්‍ර'))) {
                     $map['kpa'] = $col;
                     $hits++;
-                } elseif (! isset($map['ref']) && ($lower === 'ref' || $lower === 'ref.' || $lower === 'ref no' || $lower === 'no' || $lower === 'no.' || $lower === 'අංකය' || $lower === 'අංක')) {
+                } elseif (! isset($map['ref']) && ($lower === 'ref' || $lower === 'ref.' || str_contains($lower, ' ref') || str_ends_with($lower, 'ref') || $lower === 'ref no' || $lower === 'no' || $lower === 'no.' || $lower === 'අංකය' || $lower === 'අංක')) {
                     $map['ref'] = $col;
                     $hits++;
                 } elseif (! isset($map['source_document']) && (str_contains($lower, 'source document') || str_contains($lower, 'evaluation') || str_contains($lower, 'මූලාශ්‍ර') || str_contains($lower, 'සාක්ෂි'))) {
