@@ -84,9 +84,14 @@ class KpiAlignmentController extends Controller
             return [];
         }
         $plansById = WorkReadCache::publishedPlansById();
-        $usersById = WorkReadCache::remember('shared:users-basic', fn () => DB::table('users')
-            ->get(['id', 'name', 'employee_number', 'designation'])
-            ->keyBy('id'));
+        $ownerIds = $links->map(fn ($l) => (int) ($plansById->get((int) $l->parent_plan_id)->owner_id ?? 0))
+            ->filter()->unique()->values()->all();
+        $usersById = $ownerIds === []
+            ? collect()
+            : DB::table('users')
+                ->whereIn('id', $ownerIds)
+                ->get(['id', 'name', 'employee_number', 'designation'])
+                ->keyBy('id');
         $result = [];
         foreach ($links as $link) {
             $parentPlan = $plansById->get((int) $link->parent_plan_id);
@@ -185,15 +190,24 @@ class KpiAlignmentController extends Controller
         abort_unless($this->canViewKpi($actor, $plan, $deptId), 403, 'You are not authorized to view alignment for this KPI.');
 
         $canEdit = $this->canEditAlignment($actor, $plan, $deptId);
-        $usersById = WorkReadCache::remember('shared:users-basic', fn () => DB::table('users')
-            ->get(['id', 'name', 'employee_number', 'designation'])
-            ->keyBy('id'));
         $memberships = WorkReadCache::allMemberships();
-        $parentOwner = $usersById->get((int) $plan->owner_id);
-
         $parentKey = $planId.':'.$kpiCode;
         $links = WorkReadCache::kpiAlignmentsByParent()->get($parentKey) ?? collect();
         $plansById = WorkReadCache::publishedPlansById();
+        $eligibleUserIds = $this->subordinateUserIds((int) $plan->owner_id, $deptId);
+
+        $neededUserIds = array_values(array_unique(array_filter([
+            (int) $plan->owner_id,
+            ...$eligibleUserIds,
+            ...$links->map(fn ($l) => (int) ($plansById->get((int) $l->child_plan_id)->owner_id ?? 0))->all(),
+        ])));
+        $usersById = $neededUserIds === []
+            ? collect()
+            : DB::table('users')
+                ->whereIn('id', $neededUserIds)
+                ->get(['id', 'name', 'employee_number', 'designation'])
+                ->keyBy('id');
+        $parentOwner = $usersById->get((int) $plan->owner_id);
 
         $currentLinks = [];
         foreach ($links as $link) {
@@ -218,7 +232,6 @@ class KpiAlignmentController extends Controller
         }
 
         // Gather all eligible subordinate KPIs from published plans in the same year & department
-        $eligibleUserIds = $this->subordinateUserIds((int) $plan->owner_id, $deptId);
         $eligibleChildren = [];
         $parentCategoryLower = mb_strtolower(trim((string) ($meta['kpa_category'] ?? '')));
 
@@ -763,7 +776,7 @@ class KpiAlignmentController extends Controller
                 'code' => 'deduction',
                 'severity' => 'high',
                 'label' => 'Supervisor deduction -'.round((float) $ded->deduction_pct, 1).'%',
-                'detail' => trim($ded->title.($ded->deduction_note ? ' — '.$ded->deduction_note : '')),
+                'detail' => trim($ded->title.($ded->deduction_reason ? ' — '.$ded->deduction_reason : '')),
             ];
             $bottlenecks[] = $b;
             if ($isLeaf) {
@@ -978,7 +991,10 @@ class KpiAlignmentController extends Controller
     {
         $parentKey = $parentPlanId.':'.$parentKpiCode;
         $adj = [];
-        foreach (DB::table('kpi_alignments')->where('year', $year)->get(['parent_plan_id', 'parent_kpi_code', 'child_plan_id', 'child_kpi_code']) as $edge) {
+        $edges = request()->isMethod('GET')
+            ? WorkReadCache::allKpiAlignments()->where('year', $year)
+            : DB::table('kpi_alignments')->where('year', $year)->get(['parent_plan_id', 'parent_kpi_code', 'child_plan_id', 'child_kpi_code']);
+        foreach ($edges as $edge) {
             $pKey = ((int) $edge->parent_plan_id).':'.$edge->parent_kpi_code;
             if ($pKey === $parentKey) {
                 continue;

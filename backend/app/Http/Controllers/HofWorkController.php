@@ -189,7 +189,7 @@ class HofWorkController extends Controller
 
         $members = DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
             ->whereIn('m.department_id', $departments)->where('u.is_active', true)->orderBy('u.name')
-            ->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'm.department_id', 'm.responsibility']);
+            ->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'u.system_role', 'm.department_id', 'm.responsibility']);
         $relationships = DB::table('reporting_relationships')->whereIn('department_id', $departments)->get();
         $team = [];
         foreach ($departments as $department) {
@@ -209,15 +209,120 @@ class HofWorkController extends Controller
                 }
             }
         }
+        $departmentMembers = $members
+            ->filter(fn ($member) => (int) $member->id !== $owner && $member->system_role === 'member' && in_array($member->responsibility, ['hof', 'manager', 'employee'], true))
+            ->values();
+        $departmentOverview = $this->departmentStaffOverview($departments, $departmentMembers, $allAssignments);
 
         return response()->json([
             'activities' => $rows, 'managers' => $managers, 'team' => $team,
+            'department_members' => $departmentMembers,
+            'department_overview' => $departmentOverview,
             'employees' => $this->employees($owner, $departments),
             'kpis' => app(KpiAssignmentController::class)->summaries($rows, $delegations),
             'departments' => DB::table('departments')->whereIn('id', $departments)->orderBy('name')->get(['id', 'name', 'code']),
             'retired_assignments' => $assignments->reject(fn ($row) => in_array((int) $row->id, $seen, true))
                 ->map(fn ($row) => ['id' => $row->id, 'plan_id' => $row->plan_id, 'activity_code' => $row->activity_code])->values(),
         ]);
+    }
+
+    private function departmentStaffOverview(array $departments, $departmentMembers, $allAssignments): array
+    {
+        if ($departmentMembers->isEmpty()) {
+            return [];
+        }
+        $memberByKey = [];
+        $memberIds = [];
+        foreach ($departmentMembers as $m) {
+            $uid = (int) $m->id;
+            $did = (int) $m->department_id;
+            $memberIds[$uid] = true;
+            $memberByKey[$uid.':'.$did] = $m;
+        }
+        $deptSet = array_flip($departments);
+        $tasksByAsgn = WorkReadCache::activeTasksByAssignment();
+        $delivery = app(DeliveryController::class);
+        $alloc = app(PersonalAllocationController::class);
+
+        $buckets = [];
+        foreach ($allAssignments as $assignment) {
+            $deptId = (int) $assignment->department_id;
+            if (! isset($deptSet[$deptId])) {
+                continue;
+            }
+            $allTasks = ($tasksByAsgn->get($assignment->id) ?? collect())
+                ->filter(fn ($t) => (int) $t->generation === (int) $assignment->delivery_generation)
+                ->values();
+            if ($allTasks->isEmpty()) {
+                continue;
+            }
+            $parentIds = $allTasks->pluck('parent_task_id')->filter()->map(fn ($id) => (int) $id)->flip();
+            $leafTasks = $allTasks->filter(fn ($t) => ! $parentIds->has((int) $t->id) && isset($memberIds[(int) $t->assignee_id]))->values();
+            if ($leafTasks->isEmpty()) {
+                continue;
+            }
+            $context = $delivery->context($assignment);
+            if (! $context['valid']) {
+                continue;
+            }
+            $activity = $context['activity'];
+            $year = (int) ($activity['year'] ?? now()->year);
+            $isOp = ($activity['execution_mode'] ?? 'delivery') === 'operational';
+
+            foreach ($leafTasks as $task) {
+                $uid = (int) $task->assignee_id;
+                $m = $memberByKey[$uid.':'.$deptId] ?? null;
+                if (! $m) {
+                    continue;
+                }
+                $key = $year.':'.$deptId.':'.$uid;
+                if (! isset($buckets[$key])) {
+                    $buckets[$key] = [
+                        'user_id' => $uid,
+                        'name' => $m->name,
+                        'employee_number' => $m->employee_number,
+                        'designation' => $m->designation,
+                        'department_id' => $deptId,
+                        'responsibility' => $m->responsibility,
+                        'year' => $year,
+                        'total_tasks' => 0,
+                        'completed_tasks' => 0,
+                        'pending_reviews' => 0,
+                        'operational_tasks' => 0,
+                        'delivery_tasks' => 0,
+                        'reported_sum' => 0.0,
+                    ];
+                }
+                $buckets[$key]['total_tasks']++;
+                if ($isOp) {
+                    $buckets[$key]['operational_tasks']++;
+                } else {
+                    $buckets[$key]['delivery_tasks']++;
+                }
+                if ((float) $task->confirmed_progress >= 100.0) {
+                    $buckets[$key]['completed_tasks']++;
+                }
+                if ($task->status === 'submitted') {
+                    $buckets[$key]['pending_reviews']++;
+                }
+                $buckets[$key]['reported_sum'] += (float) $task->reported_progress;
+            }
+        }
+
+        $result = [];
+        foreach ($buckets as $row) {
+            $live = $alloc->liveScore($row['user_id'], $row['year']);
+            $liveScore = $live['current'] ? round((float) $live['confirmed_completion'], 2) : 0.0;
+            $avgReported = $row['total_tasks'] > 0 ? round($row['reported_sum'] / $row['total_tasks'], 2) : 0.0;
+            unset($row['reported_sum']);
+            $row['live_score'] = $liveScore;
+            $row['avg_reported'] = $avgReported;
+            $result[] = $row;
+        }
+
+        usort($result, fn (array $a, array $b): int => [$b['live_score'], $a['name']] <=> [$a['live_score'], $b['name']]);
+
+        return $result;
     }
 
     public function assign(Request $request): JsonResponse

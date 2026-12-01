@@ -192,15 +192,18 @@ class DeliveryController extends Controller
         $managed = [];
         $own = [];
         $reviews = [];
+        $supervisedTasks = [];
         $taskIds = [];
         $delegatedKpis = app(KpiAssignmentController::class)->forRecipient($user);
         $handoffTasks = collect($delegatedKpis)->filter(fn ($kpi) => $kpi['handoff_kind'] === 'handoff')
             ->flatMap(fn ($kpi) => array_map(fn ($row) => ['task_id' => $row['handoff_task_id'], 'link_key' => $kpi['link_key'], 'valid' => $kpi['valid']], $kpi['activities']))->keyBy('task_id');
         $allCoOwners = WorkReadCache::assignmentCoOwners();
         $coAssignmentIds = $allCoOwners->where('user_id', $user)->pluck('work_assignment_id')->map(fn ($id) => (int) $id)->unique()->all();
+        $subordinateIds = $this->supervisedSubordinateIds($user);
+        $subordinateSet = array_flip($subordinateIds);
         $allTasksByAsgn = WorkReadCache::activeTasksByAssignment();
         $candidateIds = $allTasksByAsgn->flatten(1)
-            ->filter(fn ($t) => (int) $t->assignee_id === $user || (int) $t->reviewer_id === $user)
+            ->filter(fn ($t) => (int) $t->assignee_id === $user || (int) $t->reviewer_id === $user || isset($subordinateSet[(int) $t->assignee_id]))
             ->pluck('assignment_id')
             ->map(fn ($id) => (int) $id)
             ->unique()
@@ -325,6 +328,15 @@ class DeliveryController extends Controller
                     $reviews[] = [...$task, 'parent' => $parent];
                     $taskIds[] = $task['id'];
                 }
+                if (! $task['has_children'] && (int) $task['assignee_id'] !== $user && $task['assignee_eligible'] && ((int) $task['reviewer_id'] === $user || isset($subordinateSet[(int) $task['assignee_id']]))) {
+                    $supervisedTasks[] = [
+                        ...$task,
+                        'parent' => $parent,
+                        'can_review' => (int) $task['reviewer_id'] === $user && $task['status'] === 'submitted',
+                        'can_deduct' => true,
+                    ];
+                    $taskIds[] = $task['id'];
+                }
             }
         }
         $departments = DB::table('department_memberships as m')->join('departments as d', 'd.id', '=', 'm.department_id')
@@ -364,15 +376,26 @@ class DeliveryController extends Controller
         unset($taskItem);
         $peopleIds = collect($managed)->flatMap(fn ($parent) => collect($parent['tasks'])->flatMap(fn ($t) => [$t['assignee_id'], ...($t['co_owner_ids'] ?? [])])->merge($parent['co_owner_ids'] ?? [])->push($parent['owner_id']))
             ->merge(collect($own)->flatMap(fn ($t) => [$t['reviewer_id'], $t['manager_id'], $t['assignee_id'], ...($t['co_owner_ids'] ?? [])]))
-            ->merge(collect($reviews)->flatMap(fn ($t) => [$t['assignee_id'], ...($t['co_owner_ids'] ?? [])]))->filter()->unique();
+            ->merge(collect($reviews)->flatMap(fn ($t) => [$t['assignee_id'], ...($t['co_owner_ids'] ?? [])]))
+            ->merge(collect($supervisedTasks)->flatMap(fn ($t) => [$t['assignee_id'], $t['reviewer_id'], ...($t['co_owner_ids'] ?? [])]))
+            ->merge($subordinateIds)
+            ->filter()->unique();
         $peopleIds = $peopleIds->merge(collect($delegatedKpis)->flatMap(fn ($kpi) => collect($kpi['activities'])->map(fn ($row) => $row['assignment']?->assignee_id)->push($kpi['delegation']->owner_id)))->filter()->unique();
         $peopleIds = $peopleIds->merge(collect($delegatedKpis)->pluck('forwarded_to_id'))->filter()->unique();
         $ownedPlans = DB::table('performance_plans')->where('owner_id', $user)->whereNotNull('published_revision')->orderByDesc('year')->get();
         $years = collect($managed)->pluck('year')->merge(collect($own)->pluck('parent.year'))
+            ->merge(collect($supervisedTasks)->pluck('parent.year'))
             ->merge(collect($delegatedKpis)->pluck('year'))->merge($ownedPlans->pluck('year'))->filter()->unique();
         $personalScores = $years->mapWithKeys(fn ($year) => [
             (string) $year => app(PersonalAllocationController::class)->liveScore($user, (int) $year),
         ]);
+        $supervisedScoreYear = (int) ($years->sortDesc()->first() ?: now()->year);
+        $supervisedScores = collect($supervisedTasks)->pluck('assignee_id')->map(fn ($id) => (int) $id)->unique()
+            ->mapWithKeys(function (int $subId) use ($supervisedScoreYear): array {
+                $live = app(PersonalAllocationController::class)->liveScore($subId, $supervisedScoreYear);
+
+                return [(string) $subId => $live['current'] ? round((float) $live['confirmed_completion'], 2) : null];
+            });
 
         $plannedWork = [];
         $ownedPlanKpis = [];
@@ -424,12 +447,55 @@ class DeliveryController extends Controller
         return response()->json([
             'planned_work' => $plannedWork, 'plan_reviewers' => $reviewers,
             'owned_plan_kpis' => $ownedPlanKpis,
+            'supervised_tasks' => $supervisedTasks,
+            'supervised_scores' => $supervisedScores,
             'roles' => RequireDeliveryAccess::roles($request->user()), 'managed' => $managed, 'tasks' => $own, 'reviews' => $reviews,
             'employees' => $employees, 'departments' => $departments, 'submissions' => $submissions,
-            'people' => DB::table('users')->whereIn('id', $peopleIds)->get(['id', 'name', 'employee_number']),
+            'people' => DB::table('users')->whereIn('id', $peopleIds)->get(['id', 'name', 'employee_number', 'designation']),
             'delegated_kpis' => $delegatedKpis,
             'personal_scores' => $personalScores,
         ]);
+    }
+
+    private function supervisedSubordinateIds(int $managerId): array
+    {
+        return WorkReadCache::remember('delivery:subordinates:'.$managerId, function () use ($managerId): array {
+            $edges = WorkReadCache::reportingEdges();
+            $memberships = WorkReadCache::allMemberships();
+            $queue = [$managerId];
+            $visited = [$managerId => true];
+            $result = [];
+
+            while ($queue !== []) {
+                $current = array_shift($queue);
+                foreach ($edges->where('manager_id', $current) as $edge) {
+                    $uid = (int) $edge->user_id;
+                    $deptId = (int) $edge->department_id;
+                    if (! isset($visited[$uid]) && WorkReadCache::isActiveMember($uid, $deptId)) {
+                        $visited[$uid] = true;
+                        $result[] = $uid;
+                        $queue[] = $uid;
+                    }
+                }
+            }
+
+            // Include department members if user is an active HOF
+            foreach ($memberships->where('user_id', $managerId)->where('responsibility', 'hof') as $hofMem) {
+                if (! (bool) $hofMem->dept_active || ! (bool) $hofMem->user_active) {
+                    continue;
+                }
+                $deptId = (int) $hofMem->department_id;
+                foreach ($memberships->where('department_id', $deptId) as $mem) {
+                    $uid = (int) $mem->user_id;
+                    if (! isset($visited[$uid]) && (bool) $mem->user_active && $mem->system_role === 'member' && in_array($mem->responsibility, ['hof', 'manager', 'employee'], true)) {
+                        $visited[$uid] = true;
+                        $result[] = $uid;
+                    }
+                }
+            }
+
+            return $result;
+        });
     }
 
     public function startPersonalWork(Request $request): JsonResponse

@@ -672,13 +672,43 @@ class ExcelPlanImportController extends Controller
                 'target_unit' => 'percent',
                 'frequency' => $this->mapFrequency((string) ($row['monitoring'] ?? '')),
                 'direction' => 'higher',
-                'activities' => array_map(fn (string $title, int $index): array => [
-                    'code' => 'ACT-'.$reference.'-'.($index + 1),
-                    'title' => $title,
-                    'weight' => $equalWeights[$index],
-                ], $row['activities'], array_keys($row['activities'])),
+                'activities' => array_map(function (string $title, int $index) use ($reference, $equalWeights, $row): array {
+                    [$mode, $slaHours] = $this->inferExecutionMode($title, (string) ($row['title'] ?? ''));
+
+                    return [
+                        'code' => 'ACT-'.$reference.'-'.($index + 1),
+                        'title' => $title,
+                        'weight' => $equalWeights[$index],
+                        'execution_mode' => $mode,
+                        'sla_hours' => $slaHours,
+                    ];
+                }, $row['activities'], array_keys($row['activities'])),
             ]],
         ];
+    }
+
+    private function inferExecutionMode(string $activityTitle, string $kpaTitle): array
+    {
+        $act = mb_strtolower($activityTitle);
+        $kpa = mb_strtolower($kpaTitle);
+
+        // Delivery-first signals (projects, training, audits, updates, recommendations, plans, verifications)
+        if (preg_match('/\b(train|training|certific|audit|verify|verification|implement|migrat|plan\b|budget|purchase|project|recommend|collect\s+feedback|dispose|patching|tagg|labell|inspect|update\s+.*(sop|polic|record|cabling)|trend\s+analysis|drill|awareness|4r)\b/u', $act)) {
+            return ['delivery', null];
+        }
+
+        // Critical SLA operational signals (outages, hacking, security alerts, downtime, prompt user/network response)
+        if (preg_match('/\b(hacking|unauthorized\s+access|suspicious|security\s+alert|outage|escalate\s+major|phishing)\b/u', $act.' '.$kpa)) {
+            return ['operational', 2];
+        }
+        if (preg_match('/\b(downtime|sla|availability|respond\s+promptly|respond\s+quickly|troubleshoot|restore\s+service|remote\s+support|wi-?fi|firewall|antivirus|backup\s+link|unplanned)\b/u', $act.' '.$kpa)) {
+            return ['operational', 4];
+        }
+        if (preg_match('/\b(absenteeism|attendance|duty\s+roster|safe\s+working|safety\s+risk|follow\s+(company|approved|cybersecurity|data\s+center)|monitor|maintain\s+regular|maintain\s+organized|identify\s+and\s+report\s+(missing|damaged|faulty)|inform\s+the\s+supervisor)\b/u', $act.' '.$kpa)) {
+            return ['operational', 24];
+        }
+
+        return ['delivery', null];
     }
 
     private function equalWeights(int $count): array

@@ -203,17 +203,18 @@ class PerformancePlanController extends Controller
 
         foreach ($activities as $activity) {
             $deptId = (int) $activity['department_id'];
-            // Skip HOF-owned departments (HOFs assign from their HOF workspace)
+            // Skip legacy non-Excel HOF plans (HOFs assign those from HOF workspace);
+            // individual Excel plans for HOFs auto-activate directly to the HOF.
             $isHof = DB::table('department_memberships')
                 ->where('user_id', $ownerId)
                 ->where('department_id', $deptId)
                 ->where('responsibility', 'hof')
                 ->exists();
-            if ($isHof) {
+            if ($isHof && $publishedPlan->excel_source === null) {
                 continue;
             }
 
-            // Only auto-start when there is a single unambiguous active immediate supervisor
+            // Only auto-start when there is a single unambiguous active immediate supervisor (or self-confirm for HOF Excel plans)
             $managers = DB::table('reporting_relationships as r')
                 ->join('users as u', 'u.id', '=', 'r.manager_id')
                 ->join('department_memberships as m', function ($join): void {
@@ -230,10 +231,14 @@ class PerformancePlanController extends Controller
                 ->unique()
                 ->values();
 
-            if ($managers->count() !== 1) {
-                continue;
+            if ($isHof) {
+                $reviewerId = $managers->count() === 1 ? $managers->first() : $ownerId;
+            } else {
+                if ($managers->count() !== 1) {
+                    continue;
+                }
+                $reviewerId = $managers->first();
             }
-            $reviewerId = $managers->first();
 
             $existing = DB::table('work_assignments')
                 ->where('plan_id', $planId)

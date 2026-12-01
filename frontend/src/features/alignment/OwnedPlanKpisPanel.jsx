@@ -25,7 +25,7 @@ function splitMeasures(text) {
     .map(line => line.replace(/^\d+\s*[.)]\s*/, '').replace(/^1(?=[A-Z])/, '').trim());
 }
 
-export default function OwnedPlanKpisPanel({ kpis, department, onLinkKpi, onTraceKpi }) {
+export default function OwnedPlanKpisPanel({ kpis, department, onTraceKpi }) {
   const [perspective, setPerspective] = useState('all');
 
   const perspectives = useMemo(() => {
@@ -46,7 +46,6 @@ export default function OwnedPlanKpisPanel({ kpis, department, onLinkKpi, onTrac
     : kpis.filter(kpi => (String(kpi.category || 'General').trim() || 'General') === activeFilter);
 
   const totalWeight = Number(kpis.reduce((sum, k) => sum + Number(k.weight_pct || 0), 0).toFixed(2));
-  const anyCanEdit = kpis.some(k => k.can_edit_alignment);
 
   if (!kpis.length) return null;
 
@@ -59,11 +58,7 @@ export default function OwnedPlanKpisPanel({ kpis, department, onLinkKpi, onTrac
             My Published Plan KPIs
             <span className="count-label">{kpis.length}</span>
           </h2>
-          <p>
-            {anyCanEdit
-              ? 'Review your KPIs, link team members’ individual KPIs to roll up scores, or trace bottlenecks.'
-              : 'Your published KPIs, scorecard weights, live progress, and alignment status.'}
-          </p>
+          <p>Your own published KPIs, weights, and live progress (scored independently — team marks do not roll up).</p>
         </div>
         <div className="owned-kpis-total-pill">
           <span>Total Plan Weight</span>
@@ -165,16 +160,6 @@ export default function OwnedPlanKpisPanel({ kpis, department, onLinkKpi, onTrac
                 </div>
 
                 <div className="owned-kpi-actions">
-                  {kpi.can_edit_alignment && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-small"
-                      onClick={() => onLinkKpi(kpi)}
-                    >
-                      <Link2 size={14} />
-                      {kpi.linked_count > 0 ? `Linked (${kpi.linked_count})` : 'Link team KPIs'}
-                    </button>
-                  )}
                   <button
                     type="button"
                     className="btn btn-secondary btn-small"
