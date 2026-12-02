@@ -23,7 +23,11 @@ export function BootScreen({ message = 'Opening your workspace…' }) {
           <span className="cpstl-orbit-glow" />
           <svg className="cpstl-orbit-svg" viewBox="0 0 116 116">
             <circle className="cpstl-orbit-track" cx="58" cy="58" r="52" />
+          </svg>
+          <svg className="cpstl-orbit-svg cpstl-orbit-svg-outer" viewBox="0 0 116 116">
             <circle className="cpstl-orbit-ring-outer" cx="58" cy="58" r="52" />
+          </svg>
+          <svg className="cpstl-orbit-svg cpstl-orbit-svg-inner" viewBox="0 0 116 116">
             <circle className="cpstl-orbit-ring-inner" cx="58" cy="58" r="45" />
           </svg>
           <div className="cpstl-boot-logo-shell">
@@ -66,7 +70,7 @@ export function Field({ label, children, hint, required }) {
   return <label className="field"><span>{label}{required && <span className="required"> *</span>}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
-export function Modal({ title, subtitle, onClose, children, className = '', icon: Icon }) {
+export function Modal({ title, subtitle, onClose, children, className = '', backdropClassName = '', icon: Icon }) {
   const dialogRef = useRef();
   useEffect(() => {
     const previous = document.activeElement;
@@ -80,6 +84,6 @@ export function Modal({ title, subtitle, onClose, children, className = '', icon
     document.addEventListener('keydown', keydown);
     return () => { document.body.style.overflow = ''; document.removeEventListener('keydown', keydown); previous?.focus(); };
   }, []);
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className={`modal ${className}`} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><h2 id="modal-title">{Icon && <span className="modal-title-icon"><Icon size={22} /></span>}{title}</h2><p>{subtitle}</p></div><button className="icon-button" type="button" aria-label="Close dialog" onClick={onClose}><X size={21} /></button></div>{children}</section></div>;
+  return <div className={`modal-backdrop ${backdropClassName}`.trim()} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className={`modal ${className}`} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><h2 id="modal-title">{Icon && <span className="modal-title-icon"><Icon size={22} /></span>}{title}</h2><p>{subtitle}</p></div><button className="icon-button" type="button" aria-label="Close dialog" onClick={onClose}><X size={21} /></button></div>{children}</section></div>;
 }
 

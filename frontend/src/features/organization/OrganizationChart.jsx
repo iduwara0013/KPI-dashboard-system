@@ -55,12 +55,16 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
   const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
     function sync() {
-      const active = document.fullscreenElement === graph.current;
+      const active = (document.fullscreenElement || document.webkitFullscreenElement) === graph.current;
       setFullscreen(active);
       if (!active && graph.current?.contains(document.activeElement)) fullscreenButton.current?.focus();
     }
     document.addEventListener('fullscreenchange', sync);
-    return () => document.removeEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      document.removeEventListener('webkitfullscreenchange', sync);
+    };
   }, []);
   const [collapsed, setCollapsed] = useState(new Set());
   const canvas = useRef(null);
@@ -167,8 +171,17 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
 
   async function toggleFullscreen() {
     try {
-      if (document.fullscreenElement === graph.current) await document.exitFullscreen();
-      else await graph.current.requestFullscreen();
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl === graph.current) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+      } else if (graph.current?.requestFullscreen) {
+        await graph.current.requestFullscreen();
+      } else if (graph.current?.webkitRequestFullscreen) {
+        await graph.current.webkitRequestFullscreen();
+      } else {
+        setLayoutMessage('Fullscreen mode is not supported in this browser.');
+      }
     } catch { setLayoutMessage('Fullscreen could not open. Please try again in your browser.'); }
   }
   function fullscreenKeyboard(event) {

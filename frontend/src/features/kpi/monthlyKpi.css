@@ -34,6 +34,12 @@
   margin: 0;
 }
 
+.monthly-period-picker {
+  display: grid;
+  grid-template-columns: minmax(126px, 1fr) 92px;
+  gap: 8px;
+}
+
 .monthly-kpi-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));

@@ -15,6 +15,27 @@ const number = new Intl.NumberFormat('en', { maximumFractionDigits: 4 });
 const format = (value, unit) => value === null ? '—' : `${number.format(value)}${unit === 'percent' ? '%' : ` ${unit}`}`;
 const gapText = (value, unit) => value === null ? '—' : `${value > 0 ? '+' : ''}${format(value, unit === 'percent' ? 'pp' : unit)}`;
 const context = row => ({ plan_id: row.plan_id, kpi_code: row.kpi_code, context: row.context });
+const monthNames = [
+  ['01', 'January'], ['02', 'February'], ['03', 'March'], ['04', 'April'],
+  ['05', 'May'], ['06', 'June'], ['07', 'July'], ['08', 'August'],
+  ['09', 'September'], ['10', 'October'], ['11', 'November'], ['12', 'December'],
+];
+
+function periodParts(value) {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(value || ''));
+  if (match) return { year: Number(match[1]), month: match[2] };
+  const now = new Date();
+  return { year: now.getFullYear(), month: String(now.getMonth() + 1).padStart(2, '0') };
+}
+
+function yearChoices(activeYear) {
+  const current = new Date().getFullYear();
+  const min = Math.min(current - 4, activeYear);
+  const max = Math.max(current + 2, activeYear);
+  const years = [];
+  for (let y = max; y >= min; y -= 1) years.push(y);
+  return years;
+}
 
 export default function MonthlyKpiWorkspace({ session, embedded = false, notificationTarget }) {
   const [period, setPeriod] = useState('');
@@ -85,7 +106,30 @@ export default function MonthlyKpiWorkspace({ session, embedded = false, notific
         {session.system_role === 'md' && <Badge>Read-only access</Badge>}
       </div>
       <div className="monthly-kpi-toolbar">
-        <Field label="Reporting month"><input type="month" aria-label="Reporting month" min="2000-01" max="2100-12" value={period || data?.period || ''} onChange={event => changePeriod(event.target.value)} /></Field>
+        {(() => {
+          const active = periodParts(period || data?.period);
+          const years = yearChoices(active.year);
+          return (
+            <Field label="Reporting month">
+              <div className="monthly-period-picker">
+                <select
+                  aria-label="Reporting month"
+                  value={active.month}
+                  onChange={event => changePeriod(`${active.year}-${event.target.value}`)}
+                >
+                  {monthNames.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                </select>
+                <select
+                  aria-label="Reporting year"
+                  value={String(active.year)}
+                  onChange={event => changePeriod(`${event.target.value}-${active.month}`)}
+                >
+                  {years.map(year => <option key={year} value={String(year)}>{year}</option>)}
+                </select>
+              </div>
+            </Field>
+          );
+        })()}
         <Field label="Department"><select value={department} onChange={event => setDepartment(event.target.value)}><option value="all">All visible departments</option>{departments.map(name => <option key={name}>{name}</option>)}</select></Field>
         <Field label="Status"><select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).filter(([key]) => key !== 'superseded').map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <button className="btn btn-secondary" onClick={reload}><RefreshCw size={16} />Refresh</button>

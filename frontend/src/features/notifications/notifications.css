@@ -4,8 +4,8 @@
 .notification-bell-premium i{width:6px;height:6px;border-radius:50%;background:#cc963f}
 .notification-bell.notification-bell-fallback{position:fixed;top:18px;right:80px;z-index:65;box-shadow:0 3px 12px #20334e0a}
 .notification-bell:disabled{opacity:.6;cursor:default}
-.modal-backdrop:has(>.notification-drawer){justify-content:flex-end;align-items:stretch;padding:0;background:#14263d44;backdrop-filter:blur(3px)}
-.modal.notification-drawer{width:540px;height:100dvh;max-height:100dvh;max-width:100%;border:0;border-left:1px solid var(--theme-line,#dce5ef);border-radius:18px 0 0 18px;display:flex;flex-direction:column;overflow:hidden;box-shadow:-15px 0 70px #152a4525;animation:notification-enter .2s ease-out}
+.modal-backdrop.modal-backdrop-drawer{justify-content:flex-end;align-items:stretch;padding:0;background:#14263d44;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.modal.notification-drawer{width:540px;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;max-width:100%;border:0;border-left:1px solid var(--theme-line,#dce5ef);border-radius:18px 0 0 18px;display:flex;flex-direction:column;overflow:hidden;box-shadow:-15px 0 70px #152a4525;animation:notification-enter .2s ease-out}
 .modal.notification-expanded{width:min(1100px,calc(100vw - 280px))}
 .notification-drawer .modal-header{padding:24px;border-color:var(--theme-line,#e6edf5);background:linear-gradient(110deg,var(--theme-surface,#fff),var(--theme-surface,#f7fafd));flex-shrink:0}
 .notification-drawer .modal-header h2{display:flex;align-items:center;gap:10px;font-size:23px;color:var(--theme-ink,#24415f);letter-spacing:-.6px}

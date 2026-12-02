@@ -1,5 +1,6 @@
 /* CPSTL Executive TV Performance Monitor — High-Contrast Command Center UI */
 .tv-display {
+  height: 100vh;
   height: 100dvh;
   box-sizing: border-box;
   overflow: hidden;
@@ -222,6 +223,7 @@
   flex-wrap: wrap;
   padding: 12px 16px;
   background: rgba(15, 23, 42, 0.96);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   border: 1px solid rgba(148, 163, 184, 0.26);
   box-shadow: 0 18px 42px rgba(2, 6, 23, 0.7);
@@ -921,7 +923,7 @@
 }
 
 @media (max-width: 1180px) {
-  .tv-display { height: auto; min-height: 100dvh; overflow: auto; }
+  .tv-display { height: auto; min-height: 100vh; min-height: 100dvh; overflow: auto; }
   .tv-kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tv-main-grid { grid-template-columns: 1fr; }
 }

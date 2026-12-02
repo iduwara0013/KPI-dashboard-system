@@ -109,16 +109,38 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
     if (!activeSummary) return;
     const logoUrl = `${window.location.origin}/cpstl-logo.png`;
     const html = buildDepartmentSummaryHtml(activeSummary, logoUrl, activeMeta);
-    const popup = window.open('', '_blank', 'width=1200,height=850');
-    if (!popup) {
-      setError(new Error('Pop-up blocked. Allow pop-ups for this site to print or save the PDF.'));
-      return;
-    }
-    popup.document.open();
-    popup.document.write(html);
-    popup.document.close();
-    popup.focus();
-    setTimeout(() => popup.print(), 350);
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      setTimeout(() => { iframe.remove(); }, 1000);
+    };
+
+    iframe.onload = () => {
+      try {
+        const win = iframe.contentWindow;
+        if (!win) { cleanup(); return; }
+        win.addEventListener?.('afterprint', cleanup, { once: true });
+        win.focus();
+        setTimeout(() => {
+          try { win.print(); } finally { setTimeout(cleanup, 2500); }
+        }, 120);
+      } catch {
+        cleanup();
+      }
+    };
+
+    iframe.srcdoc = html;
   }
 
   const frozenCodes = new Set((data?.snapshots || []).map(s => s.period_code));

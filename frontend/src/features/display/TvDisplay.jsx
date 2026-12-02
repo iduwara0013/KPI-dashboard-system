@@ -109,17 +109,19 @@ export default function TvDisplay({ paused }) {
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     const handleFullscreenChange = () => {
-      setCleanMode(Boolean(document.fullscreenElement));
+      setCleanMode(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
       setControlsVisible(false);
       setNotice('');
     };
     const resize = () => setScreenHeight(window.innerHeight);
     window.addEventListener('resize', resize);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
     return () => {
       clearInterval(timer);
       clearTimeout(controlsTimer.current);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
       window.removeEventListener('resize', resize);
     };
   }, []);
@@ -193,7 +195,11 @@ export default function TvDisplay({ paused }) {
     setNotice('');
     if (cleanMode) {
       try {
-        if (document.fullscreenElement) await document.exitFullscreen();
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (fsEl) {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+        }
         setCleanMode(false);
       } catch {
         setNotice('Press Esc to exit fullscreen.');
@@ -203,7 +209,10 @@ export default function TvDisplay({ paused }) {
     setCleanMode(true);
     displayRef.current?.focus({ preventScroll: true });
     try {
-      await document.documentElement.requestFullscreen();
+      const root = document.documentElement;
+      if (root.requestFullscreen) await root.requestFullscreen();
+      else if (root.webkitRequestFullscreen) await root.webkitRequestFullscreen();
+      else setNotice('Press F11 to fill the screen.');
     } catch {
       setNotice('Press F11 to fill the screen.');
     }
