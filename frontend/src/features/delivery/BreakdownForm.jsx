@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, ClipboardList, LoaderCircle, LockKeyhole, Plus, Save, Target, Trash2, Users } from 'lucide-react';
 import { request } from '../../services/api.js';
+import { randomUuid } from '../../services/randomId.js';
 import { Empty, ErrorBox, Field } from '../../components/ui.jsx';
 import { same } from './deliveryFormat.js';
 import './task-dialogs.css';
@@ -19,7 +20,7 @@ function FixedBreakdownForm({ parent, data, session, onClose, onSaved, apiBase =
   const locked = parent.breakdown_locked;
   const total = tasks.reduce((sum, task) => sum + Number(task.weight || 0), 0);
   function update(index, field, value) { setTasks(rows => rows.map((row, i) => i === index ? { ...row, [field]: value } : row)); }
-  function add() { setTasks(rows => [...rows, { key: crypto.randomUUID(), title: '', assignee_id: session.id, weight: rows.length ? '' : 100, due_date: parent.due_date || '', instructions: '' }]); }
+  function add() { setTasks(rows => [...rows, { key: randomUuid(), title: '', assignee_id: session.id, weight: rows.length ? '' : 100, due_date: parent.due_date || '', instructions: '' }]); }
   async function submit(e) {
     e.preventDefault(); setBusy(true); setError(null);
     try { await request(`${apiBase}/${parent.task_branch ? 'tasks' : 'assignments'}/${parent.id}/tasks`, { method: 'PUT', body: { version: parent.version, tasks: tasks.map(task => ({ id: task.id || null, title: task.title, assignee_id: Number(task.assignee_id), weight: Math.round(Number(task.weight) * 100) / 10000, due_date: task.due_date || null, instructions: task.instructions })) } }); await onSaved('Task breakdown saved. Owners can now work on their tasks.'); }

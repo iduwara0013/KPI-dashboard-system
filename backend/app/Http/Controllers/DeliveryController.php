@@ -345,7 +345,13 @@ class DeliveryController extends Controller
             $join->on('m.user_id', '=', 'r.user_id')->on('m.department_id', '=', 'r.department_id');
         })->join('users as u', 'u.id', '=', 'r.user_id')->join('departments as d', 'd.id', '=', 'r.department_id')
             ->where('r.manager_id', $user)->whereIn('m.responsibility', ['hof', 'manager', 'employee'])->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)
-            ->orderBy('u.name')->get(['u.id', 'u.name', 'u.employee_number', 'u.designation', 'r.department_id', 'm.responsibility']);
+            ->orderBy('u.name')->get(['u.id', 'u.name', 'u.employee_number', 'u.designation', 'u.avatar_path', 'r.department_id', 'm.responsibility'])
+            ->map(function ($row) {
+                $row->avatar_url = ProfilePhotoController::url((int) $row->id, $row->avatar_path);
+                unset($row->avatar_path);
+
+                return $row;
+            });
         $uniqueTaskIds = array_unique($taskIds);
         $rawSubmissions = collect($uniqueTaskIds)->flatMap(fn ($tid) => $preloadedSubsByTask->get($tid) ?? collect())->sortByDesc('id')->values();
         $submissionAttachments = EvidenceAttachmentController::forItems('task_submission', $rawSubmissions->pluck('id')->map(fn ($id) => (int) $id)->all());
@@ -451,7 +457,13 @@ class DeliveryController extends Controller
             'supervised_scores' => $supervisedScores,
             'roles' => RequireDeliveryAccess::roles($request->user()), 'managed' => $managed, 'tasks' => $own, 'reviews' => $reviews,
             'employees' => $employees, 'departments' => $departments, 'submissions' => $submissions,
-            'people' => DB::table('users')->whereIn('id', $peopleIds)->get(['id', 'name', 'employee_number', 'designation']),
+            'people' => DB::table('users')->whereIn('id', $peopleIds)->get(['id', 'name', 'employee_number', 'designation', 'avatar_path'])
+                ->map(function ($row) {
+                    $row->avatar_url = ProfilePhotoController::url((int) $row->id, $row->avatar_path);
+                    unset($row->avatar_path);
+
+                    return $row;
+                }),
             'delegated_kpis' => $delegatedKpis,
             'personal_scores' => $personalScores,
         ]);
@@ -1040,6 +1052,84 @@ class DeliveryController extends Controller
         });
 
         return response()->json(['message' => 'Review decision saved.']);
+    }
+
+    public function supervisorScore(Request $request, int $task): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->is_active && $user->system_role === 'member', 403);
+        $data = $request->validate([
+            'score' => ['required', 'numeric', 'between:0,100'],
+            'reason' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $newScore = round((float) $data['score'], 2);
+        $note = trim((string) ($data['reason'] ?? ''));
+
+        DB::transaction(function () use ($request, $user, $task, $newScore, $note): void {
+            [$record, $assignment] = $this->lockTask($task);
+            abort_if(DB::table('delivery_tasks')->where('parent_task_id', $task)->where('is_active', true)->exists(), 409, 'Update marks on individual subtasks.');
+            abort_if($this->isTaskCoOwner($record, $assignment, (int) $user->id), 403, 'You cannot update marks on your own task.');
+            $authorized = (int) $record->reviewer_id === (int) $user->id
+                || in_array((int) $record->assignee_id, $this->supervisedSubordinateIds((int) $user->id), true);
+            abort_unless($authorized, 403, 'Only the assignee’s supervisor or department HOF can update task marks.');
+
+            DB::table('task_submissions')
+                ->where('task_id', $task)
+                ->where('decision', 'pending')
+                ->update(['decision' => 'superseded']);
+
+            $submissionId = DB::table('task_submissions')->insertGetId([
+                'task_id' => $task,
+                'submitted_by' => (int) $record->assignee_id,
+                'evidence' => $note !== '' ? 'Supervisor score update: '.$note : 'Supervisor updated marks to '.$newScore.'%.',
+                'evidence_url' => null,
+                'submitted_at' => now(),
+                'timeliness_submitted_at' => now(),
+                'timeliness_due_date' => app(TimelinessController::class)->effectiveDue($record, $assignment),
+                'decision' => 'approved',
+                'approved_score' => $newScore,
+                'reviewed_by' => (int) $user->id,
+                'reviewed_at' => now(),
+                'review_note' => $note !== '' ? $note : null,
+            ]);
+
+            $context = $this->context($assignment);
+            $isOperational = ($context['activity']['execution_mode'] ?? 'delivery') === 'operational';
+            $nextStatus = $newScore >= 100.0 ? 'approved' : ($newScore > 0 ? 'in_progress' : 'assigned');
+            $nextReported = $isOperational ? $newScore : max((float) $record->reported_progress, $newScore);
+
+            DB::table('delivery_tasks')->where('id', $task)->update([
+                'status' => $nextStatus,
+                'reported_progress' => $nextReported,
+                'confirmed_progress' => $newScore,
+                'version' => $record->version + 1,
+                'updated_at' => now(),
+            ]);
+
+            $this->rollup($assignment);
+            $this->audit($request, 'supervisor.score_updated', 'Task '.$task, [
+                'task_id' => $task,
+                'assignee_id' => (int) $record->assignee_id,
+                'previous_score' => (float) $record->confirmed_progress,
+                'new_score' => $newScore,
+                'reason' => $note !== '' ? $note : null,
+                'submission_id' => $submissionId,
+            ]);
+
+            foreach ($this->taskCoOwnerIds($record, $assignment) as $recipientId) {
+                if ($recipientId !== (int) $user->id) {
+                    NotificationController::send(
+                        $recipientId,
+                        'supervisor-score:'.$submissionId.':'.$recipientId,
+                        'approved',
+                        'Supervisor updated marks to '.$newScore.'%: '.$record->title,
+                        ['workspace' => 'delivery', 'page' => 'tasks', 'task_id' => $task, 'search' => $record->title]
+                    );
+                }
+            }
+        });
+
+        return response()->json(['message' => 'Task marks updated to '.$newScore.'%.', 'score' => $newScore]);
     }
 
     public function extendDeadline(Request $request, int $task): JsonResponse

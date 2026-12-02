@@ -14,8 +14,10 @@ import './personal-plan-work.css';
 import OwnedPlanKpisPanel from '../alignment/OwnedPlanKpisPanel.jsx';
 import DashboardCharts from '../../components/DashboardCharts.jsx';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, ClipboardList, FileCheck2, FileDown, FolderOpen, LayoutDashboard, LoaderCircle, LogOut, Menu, MinusCircle, Monitor, Network, Send, Target, UserCheck, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, ClipboardList, FileCheck2, FileDown, FolderOpen, LayoutDashboard, LoaderCircle, LogOut, Menu, MinusCircle, Monitor, Network, Send, SlidersHorizontal, Target, UserCheck, Users, X } from 'lucide-react';
 import { request } from '../../services/api.js';
+import { ProfileAvatarButton } from '../../components/ProfilePhotoControl.jsx';
+import WorkspaceSwitcher, { canFeature } from '../../components/WorkspaceSwitcher.jsx';
 import { InfoDetails, Avatar, Brand, Empty, ErrorBox, Field, Modal, RouteLink } from '../../components/ui.jsx';
 import '../planning/planning.css';
 import './delivery.css';
@@ -169,15 +171,15 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
   return <div className={embedded ? 'delivery-embedded delivery-shell' : 'app-shell planning-shell delivery-shell'}>
     {!embedded && mobile && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMobile(false)} />}
     {!embedded && <>
-    <aside className={`sidebar ${mobile ? 'sidebar-open' : ''}`}><RouteLink className="brand" href={workspacePath('delivery', defaultDeliveryPage(session))} onNavigate={() => navigate(defaultDeliveryPage(session))}><Brand /></RouteLink><div className="workspace-label"><span className="workspace-dot" /> DELIVERY WORKSPACE</div><div className="nav-caption">WORKSPACE</div><nav className="workspace-primary-nav" aria-label="Task delivery">{navigation.map(([key, label, Icon, pages]) => <RouteLink key={key} href={workspacePath('delivery', key)} aria-current={pages.includes(page) ? 'page' : undefined} className={`nav-item ${pages.includes(page) ? 'nav-active' : ''}`} onNavigate={() => navigate(key)}><Icon size={20} /><span>{label}<small>{key === 'overview' ? 'Progress & priorities' : key === 'tasks' ? 'Planned tasks & extra work' : 'Approvals & team progress'}</small></span>{key === 'reviews' && data.reviews.length > 0 && <span className="nav-count">{data.reviews.length}</span>}</RouteLink>)}</nav>
-      <div className="workspace-nav-divider" /><div className="nav-caption">PERFORMANCE & REPORTS</div><nav aria-label="Performance and reports"><RouteLink className={`nav-item workspace-utility-link ${page === 'documents' ? 'nav-active' : ''}`} aria-current={page === 'documents' ? 'page' : undefined} href={workspacePath('delivery', 'documents')} onNavigate={() => navigate('documents')}><FolderOpen size={18} /><span>Evaluation documents</span></RouteLink><RouteLink className={`nav-item workspace-utility-link ${page === 'incidents' ? 'nav-active' : ''}`} aria-current={page === 'incidents' ? 'page' : undefined} href={workspacePath('delivery', 'incidents')} onNavigate={() => navigate('incidents')}><AlertTriangle size={18} /><span>Service incidents</span></RouteLink><RouteLink className={`nav-item workspace-utility-link ${page === 'results' ? 'nav-active' : ''}`} aria-current={page === 'results' ? 'page' : undefined} href="/delivery/results" onNavigate={() => navigate('results')}><Target size={18} /><span>Monthly KPI Results</span></RouteLink>{session.workspaces?.some(role => ['hof', 'manager'].includes(role)) && <a className="nav-item workspace-utility-link" href="/display" target="_blank" rel="noopener noreferrer"><Monitor size={18} /><span>TV display</span><ArrowRight size={14} /></a>}</nav>
-      {onHof && <><div className="workspace-nav-divider" /><RouteLink className="nav-item workspace-utility-link" href="/hof/overview" onNavigate={onHof}><ArrowLeft size={18} /><span>HOF dashboard</span></RouteLink></>}<div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><CheckCircle2 size={23} /></span><strong>Work. Review. Deliver.</strong><p>Manage your tasks in My work. Approve team submissions in Team & reviews.</p></div><div className="sidebar-user"><Avatar name={session.name} small /><span><strong>{session.name}</strong><small>{manager ? 'Manager' : onHof ? 'Head of function' : 'Employee'}</small></span><button className="icon-button" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button></div></div></aside>
+    <aside className={`sidebar ${mobile ? 'sidebar-open' : ''}`}><RouteLink className="brand" href={workspacePath('delivery', defaultDeliveryPage(session))} onNavigate={() => navigate(defaultDeliveryPage(session))}><Brand /></RouteLink><div className="workspace-label"><span className="workspace-dot" /> DELIVERY WORKSPACE</div><WorkspaceSwitcher session={session} active="delivery" /><div className="nav-caption">WORKSPACE</div><nav className="workspace-primary-nav" aria-label="Task delivery">{navigation.map(([key, label, Icon, pages]) => <RouteLink key={key} href={workspacePath('delivery', key)} aria-current={pages.includes(page) ? 'page' : undefined} className={`nav-item ${pages.includes(page) ? 'nav-active' : ''}`} onNavigate={() => navigate(key)}><Icon size={20} /><span>{label}<small>{key === 'overview' ? 'Progress & priorities' : key === 'tasks' ? 'Planned tasks & extra work' : 'Approvals & team progress'}</small></span>{key === 'reviews' && data.reviews.length > 0 && <span className="nav-count">{data.reviews.length}</span>}</RouteLink>)}</nav>
+      <div className="workspace-nav-divider" /><div className="nav-caption">PERFORMANCE & REPORTS</div><nav aria-label="Performance and reports">{canFeature(session, 'documents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'documents' ? 'nav-active' : ''}`} aria-current={page === 'documents' ? 'page' : undefined} href={workspacePath('delivery', 'documents')} onNavigate={() => navigate('documents')}><FolderOpen size={18} /><span>Evaluation documents</span></RouteLink>}{canFeature(session, 'incidents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'incidents' ? 'nav-active' : ''}`} aria-current={page === 'incidents' ? 'page' : undefined} href={workspacePath('delivery', 'incidents')} onNavigate={() => navigate('incidents')}><AlertTriangle size={18} /><span>Service incidents</span></RouteLink>}{canFeature(session, 'monthly_kpi') && <RouteLink className={`nav-item workspace-utility-link ${page === 'results' ? 'nav-active' : ''}`} aria-current={page === 'results' ? 'page' : undefined} href="/delivery/results" onNavigate={() => navigate('results')}><Target size={18} /><span>Monthly KPI Results</span></RouteLink>}{canFeature(session, 'tv_display', session.workspaces?.some(role => ['hof', 'manager'].includes(role))) && <a className="nav-item workspace-utility-link" href="/display" target="_blank" rel="noopener noreferrer"><Monitor size={18} /><span>TV display</span><ArrowRight size={14} /></a>}</nav>
+      {onHof && <><div className="workspace-nav-divider" /><RouteLink className="nav-item workspace-utility-link" href="/hof/overview" onNavigate={onHof}><ArrowLeft size={18} /><span>HOF dashboard</span></RouteLink></>}<div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><CheckCircle2 size={23} /></span><strong>Work. Review. Deliver.</strong><p>Manage your tasks in My work. Approve team submissions in Team & reviews.</p></div><div className="sidebar-user"><ProfileAvatarButton session={session} onSession={onSession} small /><span><strong>{session.name}</strong><small>{manager ? 'Manager' : onHof ? 'Head of function' : 'Employee'}</small></span><button className="icon-button" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button></div></div></aside>
     </>}
-    <div className={embedded ? 'delivery-embedded-content' : 'workspace'}>{!embedded && <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu size={22} /></button><span>CPSTL</span><ChevronRight size={14} /><strong>Task delivery</strong></div><div className="topbar-right"><button className="text-button" onClick={refresh}>Refresh</button><Avatar name={session.name} small /></div></header>}<Content className={embedded ? 'delivery-embedded-main' : undefined}>
+    <div className={embedded ? 'delivery-embedded-content' : 'workspace'}>{!embedded && <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu size={22} /></button><span>CPSTL</span><ChevronRight size={14} /><strong>Task delivery</strong></div><div className="topbar-right"><button className="text-button" onClick={refresh}>Refresh</button><ProfileAvatarButton session={session} onSession={onSession} small /></div></header>}<Content className={embedded ? 'delivery-embedded-main' : undefined}>
       {page === 'documents' ? <Suspense fallback={viewFallback}><EvaluationDocumentsWorkspace session={session} embedded /></Suspense> : page === 'incidents' ? <Suspense fallback={viewFallback}><IncidentWorkspace session={session} embedded /></Suspense> : page === 'extra' ? <Suspense fallback={viewFallback}><ExtraWorkWorkspace title="My work" session={session} plannedHref="/delivery/tasks" notificationTarget={notificationTarget} /></Suspense> : ['personal', 'results'].includes(page) ? <Suspense fallback={viewFallback}>{page === 'personal' ? <PersonalAllocationWorkspace session={session} embedded navigationGuard={allocationGuard} onBack={() => navigate(defaultDeliveryPage(session))} /> : <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} />}</Suspense> : <>
-      {!hideHeader && <div className="page-heading page-heading-compact delivery-page-heading"><div><h1>{heading}</h1></div><div className="heading-actions">{!embedded && <button type="button" className="btn btn-secondary" onClick={() => setScorecard({ id: session.id, name: session.name })}><FileDown size={16} />Scorecard PDF</button>}{embedded && <button className="btn btn-secondary" disabled={loading} onClick={refresh}>Refresh reviews</button>}</div></div>}
+      {!hideHeader && <div className="page-heading page-heading-compact delivery-page-heading"><div><h1>{heading}</h1></div><div className="heading-actions">{!embedded && canFeature(session, 'scorecard') && <button type="button" className="btn btn-secondary" onClick={() => setScorecard({ id: session.id, name: session.name })}><FileDown size={16} />Scorecard PDF</button>}{embedded && <button className="btn btn-secondary" disabled={loading} onClick={refresh}>Refresh reviews</button>}</div></div>}
       {error && <div className="load-error"><ErrorBox error={error} /><button className="btn btn-secondary" onClick={refresh}>Retry</button></div>}
-      {!embedded && workPages.includes(page) && <nav className="workspace-section-tabs" aria-label="Work category"><span className="is-active">Planned work</span><RouteLink href="/delivery/extra" onNavigate={() => navigate('extra')}>Extra work</RouteLink></nav>}
+      {!embedded && workPages.includes(page) && canFeature(session, 'extra_work') && <nav className="workspace-section-tabs" aria-label="Work category"><span className="is-active">Planned work</span><RouteLink href="/delivery/extra" onNavigate={() => navigate('extra')}>Extra work</RouteLink></nav>}
       {loading ? <div className="content-loading"><LoaderCircle className="spin" /><p>Loading your delivery workspace…</p></div> : !error && <>
         {!embedded && sectionTabs.length > 0 && <nav className="workspace-section-tabs" aria-label={workPages.includes(page) ? 'My work views' : 'Team and review views'}>{sectionTabs.map(([key, label, Icon, count]) => <RouteLink key={key} href={workspacePath('delivery', key)} aria-current={page === key ? 'page' : undefined} className={page === key ? 'is-active' : ''} onNavigate={() => navigate(key)}><Icon size={17} /><span>{label}</span><small>{count}</small></RouteLink>)}</nav>}
         {page === 'overview' && personalScore && <section className="delivery-personal-summary" aria-label="Personal performance">
@@ -219,7 +221,7 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
               {teamSummary.map(member => (
                 <article className="delivery-staff-row" key={member.id}>
                   <div className="delivery-staff-identity">
-                    <Avatar name={member.name} />
+                    <Avatar name={member.name} src={member.avatar_url} />
                     <div>
                       <strong>{member.name}</strong>
                       <small>{member.employee_number ? `EPF ${member.employee_number}` : 'Team member'}{member.designation ? ` · ${member.designation}` : ''}</small>
@@ -255,7 +257,7 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
         </> : page === 'activities' ? <AssignedActivities rows={activities} allRows={data.managed} delegatedKpis={data.delegated_kpis} person={person} department={department} query={query.trim()} onAction={(kind, parent, task) => {
           if (kind === 'source-docs') setSourceDocsTarget({ workAssignmentId: parent.work_assignment_id ?? parent.id, taskId: parent.task_branch ? parent.id : null, activityTitle: parent.activity });
           else setModal(['breakdown', 'activity-owner'].includes(kind) ? { kind, parent } : { kind, task: { ...task, parent } });
-        }} /> : page === 'team' ? <TeamWork key={`team-${effectiveTeamOwner}`} initialOwner={effectiveTeamOwner} allTasks={allTeamTasks} tasks={teamTasks} people={[...data.people, ...data.employees]} supervisedScores={data.supervised_scores || {}} person={person} department={department} query={query.trim()} onReview={task => setModal({ kind: 'review', task })} onDeduct={task => setModal({ kind: 'deduct', task })} onSourceDocs={task => setSourceDocsTarget({ workAssignmentId: task.parent?.work_assignment_id ?? task.parent?.id ?? task.assignment_id, taskId: task.id, activityTitle: task.title })} onHistory={task => setModal({ kind: 'history', task })} onScorecard={member => setScorecard(member)} /> : <section className="panel"><div className="panel-heading"><div><h2>{page === 'reviews' ? 'Awaiting your review' : 'Tasks assigned to me'} <span className="count-label">{page === 'reviews' ? reviews.length : tasks.length}</span></h2><p>{page === 'reviews' ? 'Review work assigned by you and confirm its completion' : 'Grouped by KPA — open a KPA to view and submit its tasks'}</p></div></div>{!(page === 'reviews' ? reviews : tasks).length ? <Empty icon={page === 'reviews' ? CheckCircle2 : ClipboardList} title={page === 'reviews' ? 'No submissions awaiting your review' : 'No tasks in this scope'} text={page === 'reviews' ? 'Completed work appears here after the task owner submits it.' : 'Your manager will allocate tasks to you from their assigned activities.'} /> : <GroupedTaskList tasks={page === 'reviews' ? reviews : tasks} ownedPlanKpis={data.owned_plan_kpis || []} reviewing={page === 'reviews'} person={person} department={department} submissionsFor={submissionsFor} searchQuery={query} onTaskAction={(kind, task) => {
+        }} /> : page === 'team' ? <TeamWork key={`team-${effectiveTeamOwner}`} initialOwner={effectiveTeamOwner} allTasks={allTeamTasks} tasks={teamTasks} people={[...data.people, ...data.employees]} supervisedScores={data.supervised_scores || {}} person={person} department={department} query={query.trim()} onReview={task => setModal({ kind: 'review', task })} onSetScore={task => setModal({ kind: 'score', task })} onDeduct={task => setModal({ kind: 'deduct', task })} onSourceDocs={task => setSourceDocsTarget({ workAssignmentId: task.parent?.work_assignment_id ?? task.parent?.id ?? task.assignment_id, taskId: task.id, activityTitle: task.title })} onHistory={task => setModal({ kind: 'history', task })} onScorecard={member => setScorecard(member)} /> : <section className="panel"><div className="panel-heading"><div><h2>{page === 'reviews' ? 'Awaiting your review' : 'Tasks assigned to me'} <span className="count-label">{page === 'reviews' ? reviews.length : tasks.length}</span></h2><p>{page === 'reviews' ? 'Review work assigned by you and confirm its completion' : 'Grouped by KPA — open a KPA to view and submit its tasks'}</p></div></div>{!(page === 'reviews' ? reviews : tasks).length ? <Empty icon={page === 'reviews' ? CheckCircle2 : ClipboardList} title={page === 'reviews' ? 'No submissions awaiting your review' : 'No tasks in this scope'} text={page === 'reviews' ? 'Completed work appears here after the task owner submits it.' : 'Your manager will allocate tasks to you from their assigned activities.'} /> : <GroupedTaskList tasks={page === 'reviews' ? reviews : tasks} ownedPlanKpis={data.owned_plan_kpis || []} reviewing={page === 'reviews'} person={person} department={department} submissionsFor={submissionsFor} searchQuery={query} onTaskAction={(kind, task) => {
           if (kind === 'source-docs') setSourceDocsTarget({ workAssignmentId: task.parent?.work_assignment_id ?? task.parent?.id ?? task.assignment_id, taskId: task.id, activityTitle: task.title });
           else if (kind === 'breakdown') setModal({ kind, parent: { ...task.parent, id: task.id, version: task.version, activity: task.title, task_branch: true, tasks: task.children, breakdown_locked: task.breakdown_locked || !task.can_divide } });
           else setModal({ kind, task });
@@ -265,12 +267,86 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
       </>}
       {!embedded && <footer className="workspace-footer"><span>CPSTL Performance Management</span><span>Ceylon Petroleum Storage Terminals Limited</span></footer>}
     </Content></div>
-    {modal && <Modal className="delivery-modal" icon={modal.kind === 'breakdown' ? Users : modal.kind === 'progress' ? Target : modal.kind === 'submit' ? Send : modal.kind === 'review' ? FileCheck2 : modal.kind === 'deduct' ? MinusCircle : ClipboardList} title={modal.kind === 'activity-owner' ? 'Assign activity' : modal.kind === 'forward' ? (modal.kpi?.forwarded_handoff_id ? 'Edit KPI assignment' : 'Assign full KPI') : modal.kind === 'breakdown' ? 'Activity task breakdown' : modal.kind === 'deadline' ? 'Approve deadline extension' : modal.kind === 'progress' ? 'Update reported progress' : modal.kind === 'submit' ? 'Submit completed work' : modal.kind === 'review' ? 'Review task submission' : modal.kind === 'deduct' ? 'Deduct marks' : 'Evidence & review history'} subtitle={modal.kpi?.kpi_title || modal.parent?.activity || modal.task?.title} onClose={() => setModal(null)}>{modal.kind === 'activity-owner' ? <ActivityAssignmentForm parent={modal.parent} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'forward' ? <KpiHandoffForm kpi={modal.kpi} people={data.employees} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'breakdown' ? <BreakdownForm parent={modal.parent} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'deduct' ? <SupervisorDeductForm task={modal.task} person={person} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'history' ? <><SubmissionHistory rows={submissionsFor(modal.task)} person={person} /><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setModal(null)}>Close</button></div></> : <TaskAction kind={modal.kind} task={modal.task} submissions={submissionsFor(modal.task)} person={person} onClose={() => setModal(null)} onSaved={saved} />}</Modal>}
+    {modal && <Modal className="delivery-modal" icon={modal.kind === 'breakdown' ? Users : modal.kind === 'progress' ? Target : modal.kind === 'submit' ? Send : modal.kind === 'review' ? FileCheck2 : modal.kind === 'score' ? SlidersHorizontal : modal.kind === 'deduct' ? MinusCircle : ClipboardList} title={modal.kind === 'activity-owner' ? 'Assign activity' : modal.kind === 'forward' ? (modal.kpi?.forwarded_handoff_id ? 'Edit KPI assignment' : 'Assign full KPI') : modal.kind === 'breakdown' ? 'Activity task breakdown' : modal.kind === 'deadline' ? 'Approve deadline extension' : modal.kind === 'progress' ? 'Update reported progress' : modal.kind === 'submit' ? 'Submit completed work' : modal.kind === 'review' ? 'Review task submission' : modal.kind === 'score' ? 'Update task marks (%)' : modal.kind === 'deduct' ? 'Deduct marks' : 'Evidence & review history'} subtitle={modal.kpi?.kpi_title || modal.parent?.activity || modal.task?.title} onClose={() => setModal(null)}>{modal.kind === 'activity-owner' ? <ActivityAssignmentForm parent={modal.parent} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'forward' ? <KpiHandoffForm kpi={modal.kpi} people={data.employees} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'breakdown' ? <BreakdownForm parent={modal.parent} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'score' ? <SupervisorScoreForm task={modal.task} person={person} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'deduct' ? <SupervisorDeductForm task={modal.task} person={person} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'history' ? <><SubmissionHistory rows={submissionsFor(modal.task)} person={person} /><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setModal(null)}>Close</button></div></> : <TaskAction kind={modal.kind} task={modal.task} submissions={submissionsFor(modal.task)} person={person} onClose={() => setModal(null)} onSaved={saved} />}</Modal>}
     {scorecard && <Suspense fallback={null}><ScorecardModal ownerId={Number(scorecard.id)} ownerName={scorecard.name} initialYear={personalYear || new Date().getFullYear()} onClose={() => setScorecard(null)} /></Suspense>}
     {sourceDocsTarget && <Suspense fallback={null}><SourceDocumentUploadModal workAssignmentId={sourceDocsTarget.workAssignmentId} taskId={sourceDocsTarget.taskId} activityTitle={sourceDocsTarget.activityTitle} onClose={() => setSourceDocsTarget(null)} onUploaded={msg => setToast(msg || 'Source documents updated.')} /></Suspense>}
     {traceTarget && <Suspense fallback={null}><KpiTraceModal planId={traceTarget.planId} kpiCode={traceTarget.kpiCode} title={traceTarget.title} onClose={() => setTraceTarget(null)} onScorecard={member => setScorecard(member)} /></Suspense>}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
   </div>;
+}
+
+function SupervisorScoreForm({ task, person, onClose, onSaved }) {
+  const currentMarks = Number(task.confirmed_progress || 0);
+  const [score, setScore] = useState(String(currentMarks));
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  const isOp = task.parent?.execution_mode === 'operational';
+  const numScore = Number(score);
+  const validScore = score !== '' && Number.isFinite(numScore) && numScore >= 0 && numScore <= 100;
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!validScore) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const result = await request(`/delivery/tasks/${task.id}/supervisor-score`, {
+        method: 'POST',
+        body: {
+          score: numScore,
+          reason: reason.trim() || null,
+        },
+      });
+      await onSaved(result.message || `Task marks updated to ${numScore}%.`);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="delivery-form" onSubmit={submit}>
+      <div className="modal-body" style={{ padding: '28px 34px' }}>
+        <div className="form-note" style={{ marginTop: 0, marginBottom: 22 }}>
+          <SlidersHorizontal size={18} />
+          <span>
+            <strong>{person(task.assignee_id)}</strong> · {isOp ? 'Operational / SLA task' : 'Delivery task'} · Current marks: <strong>{currentMarks}%</strong>.
+            You can increase or adjust marks (0%–100%). Updates only this person’s score.
+          </span>
+        </div>
+        <ErrorBox error={error} />
+        <Field label="Marks (%)" required error={error?.errors?.score?.[0]}>
+          <input type="number" required min="0" max="100" step="0.01" value={score} onChange={e => setScore(e.target.value)} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+            {[0, 25, 50, 75, 100].map(preset => (
+              <button
+                key={preset}
+                type="button"
+                className={`btn btn-small ${Number(score) === preset ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setScore(String(preset))}
+              >
+                {preset}%
+              </button>
+            ))}
+          </div>
+        </Field>
+        <div style={{ marginBottom: 0 }}>
+          <Field label="Remarks / reason (optional)" error={error?.errors?.reason?.[0]}>
+            <textarea rows={2} maxLength={2000} placeholder="Optional note — leave blank if not needed" value={reason} onChange={e => setReason(e.target.value)} />
+          </Field>
+        </div>
+      </div>
+      <div className="modal-footer" style={{ padding: '18px 34px' }}>
+        <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="submit" className="btn btn-primary" disabled={saving || !validScore}>
+          <CheckCircle2 size={16} />{saving ? 'Saving…' : `Save ${validScore ? numScore : 0}%`}
+        </button>
+      </div>
+    </form>
+  );
 }
 
 function SupervisorDeductForm({ task, person, onClose, onSaved }) {
@@ -312,34 +388,36 @@ function SupervisorDeductForm({ task, person, onClose, onSaved }) {
 
   return (
     <form className="delivery-form" onSubmit={submit}>
-      <div className="form-note" style={{ marginTop: 0, marginBottom: 18 }}>
-        <MinusCircle size={18} />
-        <span>
-          <strong>{person(task.assignee_id)}</strong> · {isOp ? 'Operational / SLA task' : 'Approved delivery task'} · Current marks: <strong>{currentMarks}%</strong>.
-          This deducts marks only from this person’s task (does not roll up to supervisor KPIs).
-        </span>
-      </div>
-      <ErrorBox error={error} />
-      <Field label="Short title / issue" error={error?.errors?.title?.[0]}>
-        <input required maxLength={300} placeholder="e.g. Missed SLA response window or incomplete check" value={title} onChange={e => setTitle(e.target.value)} />
-      </Field>
-      <div className="form-grid">
-        <Field label="Deduct marks (%)" error={error?.errors?.deduction_pct?.[0]}>
-          <input type="number" required min="0.01" max="100" step="0.5" value={pct} onChange={e => setPct(e.target.value)} />
+      <div className="modal-body" style={{ padding: '28px 34px' }}>
+        <div className="form-note" style={{ marginTop: 0, marginBottom: 22 }}>
+          <MinusCircle size={18} />
+          <span>
+            <strong>{person(task.assignee_id)}</strong> · {isOp ? 'Operational / SLA task' : 'Approved delivery task'} · Current marks: <strong>{currentMarks}%</strong>.
+            This deducts marks only from this person’s task (does not roll up to supervisor KPIs).
+          </span>
+        </div>
+        <ErrorBox error={error} />
+        <Field label="Short title / issue" required error={error?.errors?.title?.[0]}>
+          <input required maxLength={300} placeholder="e.g. Missed SLA response window or incomplete check" value={title} onChange={e => setTitle(e.target.value)} />
         </Field>
-        <Field label="Severity" error={error?.errors?.severity?.[0]}>
-          <select value={severity} onChange={e => setSeverity(e.target.value)}>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="critical">Critical</option>
-          </select>
+        <div className="form-grid" style={{ gap: 18 }}>
+          <Field label="Deduct marks (%)" required error={error?.errors?.deduction_pct?.[0]}>
+            <input type="number" required min="0.01" max="100" step="0.01" value={pct} onChange={e => setPct(e.target.value)} />
+          </Field>
+          <Field label="Severity" required error={error?.errors?.severity?.[0]}>
+            <select value={severity} onChange={e => setSeverity(e.target.value)}>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </Field>
+        </div>
+        <Field label="Reason / supervisor remarks" required error={error?.errors?.deduction_reason?.[0]}>
+          <textarea required rows={3} maxLength={2000} placeholder="Explain clearly why these marks are being deducted…" value={reason} onChange={e => setReason(e.target.value)} />
         </Field>
       </div>
-      <Field label="Reason / supervisor remarks" error={error?.errors?.deduction_reason?.[0]}>
-        <textarea required rows={3} maxLength={2000} placeholder="Explain clearly why these marks are being deducted…" value={reason} onChange={e => setReason(e.target.value)} />
-      </Field>
-      <div className="modal-footer">
+      <div className="modal-footer" style={{ padding: '18px 34px' }}>
         <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
         <button type="submit" className="btn btn-primary" disabled={saving || !title.trim() || !reason.trim()}>
           <MinusCircle size={16} />{saving ? 'Recording…' : `Deduct ${pct || 0}%`}

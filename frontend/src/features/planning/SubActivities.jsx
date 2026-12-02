@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { Field, InfoDetails } from '../../components/ui.jsx';
+import { randomUuid } from '../../services/randomId.js';
 import './sub-activities.css';
 
 const percent = value => value == null ? 'Not set' : `${Number((Number(value) * 100).toFixed(2))}%`;
@@ -11,7 +12,7 @@ export default function SubActivities({ activity, onChange, onRemove }) {
   const total = rows.reduce((sum, row) => sum + Number(row.weight || 0), 0);
   function update(index, field, value) { onChange(rows.map((row, i) => i === index ? { ...row, [field]: value } : row)); }
   function add() {
-    const code = `SUB-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const code = `SUB-${randomUuid().slice(0, 8).toUpperCase()}`;
     setExpanded(previous => new Set(previous).add(code));
     onChange([...rows, { code, title: '', notes: '', weight: rows.length ? null : 1, due_date: activity.due_date || '' }]);
   }

@@ -389,6 +389,41 @@ class KpiAlignmentTest extends TestCase
         ])->assertOk();
     }
 
+    public function test_supervisor_can_increase_or_update_subordinate_task_score_without_reason(): void
+    {
+        $this->seed();
+        $hof = User::where('employee_number', 'EMP001')->firstOrFail();
+        $manager = User::where('employee_number', 'EMP004')->firstOrFail();
+        $employee = User::where('employee_number', 'EMP007')->firstOrFail();
+        $editor = User::where('employee_number', 'EMP011')->firstOrFail();
+        $this->grantPlanningDepartments($editor);
+        $deptId = (int) DB::table('departments')->where('code', 'IT')->value('id');
+
+        $this->createAndPublishSingleKpiPlan($editor, (int) $employee->id, $deptId, 'EMP-DIRECT-2026', 'Internal Processes', 'KPI-1', 'Network Audit', true);
+        $task = $this->actingAs($employee)->getJson('/api/delivery/workspace')->assertOk()->json('tasks.0');
+        $this->assertEquals(0.0, (float) $task['confirmed_progress']);
+
+        // Supervisor increases marks from 0% -> 75% with NO reason provided
+        $this->actingAs($manager)->postJson("/api/delivery/tasks/{$task['id']}/supervisor-score", [
+            'score' => 75,
+        ])->assertOk()->assertJsonPath('score', 75);
+
+        $updated = $this->actingAs($employee)->getJson('/api/delivery/workspace')->assertOk();
+        $this->assertEquals(75.0, (float) $updated->json('tasks.0.confirmed_progress'));
+        $this->assertEquals(75.0, (float) $updated->json('personal_scores.2026.confirmed_completion'));
+
+        // HOF can also raise it to 100% without reason
+        $this->actingAs($hof)->postJson("/api/delivery/tasks/{$task['id']}/supervisor-score", [
+            'score' => 100,
+        ])->assertOk()->assertJsonPath('score', 100);
+        $this->assertSame('approved', DB::table('delivery_tasks')->where('id', $task['id'])->value('status'));
+
+        // Self-scoring is forbidden
+        $this->actingAs($employee)->postJson("/api/delivery/tasks/{$task['id']}/supervisor-score", [
+            'score' => 100,
+        ])->assertForbidden();
+    }
+
     private function buildWorkbook(string $sheetName, string $rowsXml): UploadedFile
     {
         $path = tempnam(sys_get_temp_dir(), 'kpi-multi-');

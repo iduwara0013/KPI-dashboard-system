@@ -1,0 +1,250 @@
+.access-matrix-panel .panel-heading {
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.access-matrix-panel .panel-heading h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.matrix-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.matrix-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--theme-line, #e6ecf4);
+  background: var(--theme-raised, #f8fafd);
+}
+
+.matrix-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  max-width: 380px;
+  padding: 0 12px;
+  min-height: 38px;
+  border: 1px solid var(--theme-line, #dce4ef);
+  border-radius: 8px;
+  background: var(--theme-surface, #fff);
+  color: var(--theme-muted, #76859b);
+}
+
+.matrix-search input {
+  border: 0;
+  outline: 0;
+  width: 100%;
+  background: transparent;
+  color: var(--theme-ink, #22354f);
+  font: inherit;
+  font-size: 13px;
+}
+
+.matrix-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.matrix-error-wrap {
+  padding: 12px 22px 0;
+}
+
+.matrix-scroll {
+  overflow-x: auto;
+  width: 100%;
+}
+
+.matrix-table {
+  width: 100%;
+  min-width: 960px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.matrix-table th,
+.matrix-table td {
+  border-bottom: 1px solid var(--theme-line, #e8edf4);
+  padding: 9px 6px;
+  vertical-align: middle;
+}
+
+.matrix-group-row th {
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 8px 6px;
+}
+
+.matrix-group-roles {
+  background: #eef3fa;
+  color: #1e3a5f;
+  border-left: 1px solid var(--theme-line, #dce4ef);
+}
+
+.matrix-group-features {
+  background: #fdf2f2;
+  color: #991b1b;
+  border-left: 2px solid #e2e8f0;
+}
+
+.matrix-col-row th {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--theme-muted, #5c6e86);
+  background: var(--theme-surface, #fbfcfe);
+  text-align: center;
+  white-space: pre-line;
+  line-height: 1.25;
+  padding: 8px 4px;
+  border-left: 1px solid #f1f5f9;
+}
+
+.matrix-col-lock {
+  display: block;
+  margin: 3px auto 0;
+  color: #94a3b8;
+}
+
+.matrix-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--theme-surface, #fff);
+  min-width: 240px;
+  max-width: 280px;
+  padding-left: 20px !important;
+  padding-right: 14px !important;
+  text-align: left !important;
+  box-shadow: 2px 0 8px rgba(15, 23, 42, 0.04);
+}
+
+.matrix-group-row .matrix-sticky-col {
+  background: var(--theme-raised, #f8fafd);
+  z-index: 3;
+}
+
+.matrix-user-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.matrix-user-meta {
+  min-width: 0;
+}
+
+.matrix-user-meta strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--theme-ink, #1e334d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.matrix-user-meta small {
+  display: block;
+  font-size: 11px;
+  color: var(--theme-muted, #73849b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.matrix-me-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.matrix-row-inactive {
+  opacity: 0.58;
+}
+
+.matrix-table tbody tr:hover td {
+  background: #f8fafd;
+}
+
+.matrix-table tbody tr:hover .matrix-sticky-col {
+  background: #f8fafd;
+}
+
+.matrix-tick-cell {
+  text-align: center;
+  border-left: 1px solid #f1f5f9;
+}
+
+.matrix-tick-cell.matrix-feature-cell:nth-child(9) {
+  border-left: 2px solid #e2e8f0;
+}
+
+.matrix-tick {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, transform 0.1s;
+}
+
+.matrix-tick:hover:not(:disabled) {
+  border-color: #1e3a5f;
+  transform: scale(1.06);
+}
+
+.matrix-tick.is-checked {
+  background: #1e3a5f;
+  border-color: #1e3a5f;
+  color: #ffffff;
+}
+
+.matrix-tick.is-feature.is-checked {
+  background: #c5120c;
+  border-color: #c5120c;
+  color: #ffffff;
+}
+
+.matrix-tick.is-locked {
+  cursor: not-allowed;
+  opacity: 0.45;
+  background: #f1f5f9;
+  border-color: #dbe3ee;
+  color: #64748b;
+}
+
+.matrix-tick.is-locked.is-checked {
+  background: #64748b;
+  border-color: #64748b;
+  color: #ffffff;
+}
+
+.matrix-tick:focus-visible {
+  outline: 2px solid var(--brand, #c5120c);
+  outline-offset: 2px;
+}

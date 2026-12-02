@@ -14,7 +14,7 @@ class PersonalAllocationController extends Controller
 {
     private function authorize(Request $request, int $owner): bool
     {
-        $editor = $request->user()?->is_active && $request->user()->system_role === 'plan_editor';
+        $editor = RequirePlanningAccess::canEdit($request->user());
         abort_unless($editor || ($request->user()?->is_active && $request->user()->id === $owner && RequireDeliveryAccess::roles($request->user()) !== []), 403);
         abort_unless(DB::table('users')->where('id', $owner)->where('is_active', true)->where('system_role', 'member')->exists(), 422, 'Choose an active team member.');
 
@@ -207,7 +207,7 @@ class PersonalAllocationController extends Controller
 
     public function workspace(Request $request): JsonResponse
     {
-        $editor = $request->user()?->is_active && $request->user()->system_role === 'plan_editor';
+        $editor = RequirePlanningAccess::canEdit($request->user());
         abort_unless($editor || RequireDeliveryAccess::roles($request->user()) !== [], 403);
         $allowedOwners = $editor ? $this->editorOwnerIds($request) : collect([$request->user()->id]);
         $people = DB::table('users as u')->join('department_memberships as m', 'm.user_id', '=', 'u.id')->join('departments as d', 'd.id', '=', 'm.department_id')
@@ -289,7 +289,7 @@ class PersonalAllocationController extends Controller
 
     public function publish(Request $request, int $allocation): JsonResponse
     {
-        abort_unless($request->user()?->is_active && $request->user()->system_role === 'plan_editor', 403, 'Only the Plan Editor can approve a complete personal allocation.');
+        abort_unless(RequirePlanningAccess::canEdit($request->user()), 403, 'Only the Plan Editor can approve a complete personal allocation.');
         $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'review_note' => ['nullable', 'string', 'max:1000']]);
         DB::transaction(function () use ($request, $data, $allocation): void {
             $record = DB::table('personal_allocations')->where('id', $allocation)->lockForUpdate()->first();

@@ -1,13 +1,42 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BarChart3, Users, X } from 'lucide-react';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 
-export function Avatar({ name, index = 0, small = false }) {
-  return <span className={`avatar ${small ? 'avatar-small' : ''} tone-${index % 5}`}>{initials(name)}</span>;
+export function Avatar({ name, src = null, index = 0, small = false }) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  const showImage = Boolean(src) && failedSrc !== src;
+  return <span className={`avatar ${small ? 'avatar-small' : ''} ${showImage ? 'avatar-photo' : ''} tone-${index % 5}`}>
+    {showImage
+      ? <img src={src} alt={name ? `${name} photo` : 'Profile photo'} loading="lazy" onError={() => setFailedSrc(src)} />
+      : initials(name)}
+  </span>;
 }
 export function Brand() {
   return <><img className="brand-logo" src="/cpstl-logo.png" alt="CPSTL logo" width="58" height="58" /><span className="brand-copy"><strong>CPSTL</strong><small>Performance Management</small></span></>;
+}
+export function BootScreen({ message = 'Opening your workspace…' }) {
+  return (
+    <div className="cpstl-boot" role="status" aria-live="polite">
+      <div className="cpstl-boot-card">
+        <div className="cpstl-orbit-wrap" aria-hidden="true">
+          <span className="cpstl-orbit-glow" />
+          <svg className="cpstl-orbit-svg" viewBox="0 0 116 116">
+            <circle className="cpstl-orbit-track" cx="58" cy="58" r="52" />
+            <circle className="cpstl-orbit-ring-outer" cx="58" cy="58" r="52" />
+            <circle className="cpstl-orbit-ring-inner" cx="58" cy="58" r="45" />
+          </svg>
+          <div className="cpstl-boot-logo-shell">
+            <img className="cpstl-boot-logo" src="/cpstl-logo.png" alt="CPSTL logo" width="62" height="62" />
+          </div>
+        </div>
+        <p className="cpstl-boot-title">CPSTL</p>
+        <p className="cpstl-boot-subtitle">Performance Management System</p>
+        <div className="cpstl-boot-bar" aria-hidden="true"><span className="cpstl-boot-shimmer" /></div>
+        <p className="cpstl-boot-status">{message}</p>
+      </div>
+    </div>
+  );
 }
 export function MonthlyKpiLink({ onNavigate }) {
   return <RouteLink className="nav-item" href="/kpi-results" onNavigate={onNavigate}><BarChart3 size={19} /><span>Monthly KPI Results</span></RouteLink>;

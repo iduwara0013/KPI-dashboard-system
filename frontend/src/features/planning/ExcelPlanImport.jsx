@@ -116,7 +116,7 @@ export default function ExcelPlanImport({ plans, onClose, onCreated, onExisting 
                   setEmployee(event.target.value);
                   resetWorkbook();
                 }} />
-              <Avatar name={person.name} small />
+              <Avatar name={person.name} src={person.avatar_url} small />
               <span className="excel-employee-detail">
                 <strong>{person.name}</strong>
                 <small>{[person.employee_number && `EPF ${person.employee_number}`, person.responsibility_title || person.designation].filter(Boolean).join(' · ')}</small>

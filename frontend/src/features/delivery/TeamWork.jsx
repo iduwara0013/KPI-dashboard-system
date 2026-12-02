@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, ChevronRight, Eye, FileDown, FolderOpen, MinusCircle, Users } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Eye, FileDown, FolderOpen, MinusCircle, SlidersHorizontal, Users } from 'lucide-react';
 import { Avatar, Badge, Empty } from '../../components/ui.jsx';
 import { TaskBadge } from './DeliveryUi.jsx';
 import { same } from './deliveryFormat.js';
@@ -14,7 +14,7 @@ function perspectiveTone(category) {
   return 'default';
 }
 
-function PersonWork({ group, liveScore, person, department, initiallyOpen, onHistory, onScorecard, onReview, onDeduct, onSourceDocs }) {
+function PersonWork({ group, liveScore, person, department, initiallyOpen, onHistory, onScorecard, onReview, onSetScore, onDeduct, onSourceDocs }) {
   const [open, setOpen] = useState(initiallyOpen);
   const [perspective, setPerspective] = useState('all');
   const [openKpas, setOpenKpas] = useState(() => new Set());
@@ -73,7 +73,7 @@ function PersonWork({ group, liveScore, person, department, initiallyOpen, onHis
   return (
     <details className="team-person-work" open={open} onToggle={event => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
       <summary>
-        <Avatar name={person(group.id)} />
+        <Avatar name={person(group.id)} src={group.record?.avatar_url} />
         <div className="team-person-name">
           <h3>{person(group.id)}</h3>
           <small>
@@ -181,6 +181,11 @@ function PersonWork({ group, liveScore, person, department, initiallyOpen, onHis
                               <CheckCircle2 size={14} />Give marks
                             </button>
                           )}
+                          {task.can_deduct && onSetScore && (
+                            <button type="button" className="btn btn-secondary btn-small" onClick={() => onSetScore(task)}>
+                              <SlidersHorizontal size={14} />Update %
+                            </button>
+                          )}
                           {canDeductNow && (
                             <button type="button" className="btn btn-secondary btn-small team-deduct-btn" onClick={() => onDeduct(task)}>
                               <MinusCircle size={14} />Deduct %
@@ -208,7 +213,7 @@ function PersonWork({ group, liveScore, person, department, initiallyOpen, onHis
   );
 }
 
-export default function TeamWork({ tasks, allTasks = tasks, people, supervisedScores = {}, initialOwner = 'all', person, department, query, onHistory, onScorecard, onReview, onDeduct, onSourceDocs }) {
+export default function TeamWork({ tasks, allTasks = tasks, people, supervisedScores = {}, initialOwner = 'all', person, department, query, onHistory, onScorecard, onReview, onSetScore, onDeduct, onSourceDocs }) {
   const [owner, setOwner] = useState(initialOwner ? String(initialOwner) : 'all');
   const groups = new Map();
   for (const task of tasks) {
@@ -250,6 +255,7 @@ export default function TeamWork({ tasks, allTasks = tasks, people, supervisedSc
             onHistory={onHistory}
             onScorecard={onScorecard}
             onReview={onReview}
+            onSetScore={onSetScore}
             onDeduct={onDeduct}
             onSourceDocs={onSourceDocs}
           />

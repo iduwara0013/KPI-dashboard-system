@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Http\Controllers\WorkReadCache;
 use App\Models\User;
+use App\Support\UserAccessMatrix;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -14,7 +15,7 @@ class RequirePlanningAccess
 {
     public static function canEdit(?User $user): bool
     {
-        return $user?->is_active && $user->system_role === 'plan_editor';
+        return (bool) ($user?->is_active && ($user->system_role === 'plan_editor' || UserAccessMatrix::hasRoleGrant((int) $user->id, 'plan_editor')));
     }
 
     public static function departmentIds(User $user): Collection

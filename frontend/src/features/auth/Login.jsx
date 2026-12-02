@@ -32,7 +32,7 @@ export default function Login({ onLogin }) {
     setError(null);
     try {
       const result = await request('/login', { method: 'POST', body: { email: email.trim(), password } });
-      onLogin(result.user);
+      onLogin(result.user, result.user?.must_change_password ? password : '');
     } catch (err) {
       setError(err);
     } finally {

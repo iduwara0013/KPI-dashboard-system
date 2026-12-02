@@ -104,7 +104,69 @@ test('buildScorecardHtml escapes user text and includes totals and dynamic signa
   assert.match(html, /Source Document for Evaluation/);
   assert.match(html, /<td class="center target-cell">—<\/td>/);
   assert.match(html, /<th>KPI Measures<\/th>/);
+  assert.match(html, /<th>Self Evaluation<\/th>/);
+  assert.match(html, /<td class="center self-eval-cell">&nbsp;<\/td>/);
   assert.doesNotMatch(html, /<th>KPA %<\/th>/);
   assert.doesNotMatch(html, /<th>KPI %<\/th>/);
+  assert.doesNotMatch(html, /Additional \/ Extra Work \(Bonus Marks\)/);
   assert.match(html, /Monitoring Frequency:/);
+});
+
+test('buildScorecardHtml renders separate Additional / Extra Work bonus table when present', () => {
+  const html = buildScorecardHtml({
+    year: 2026,
+    period_label: 'Dec-26',
+    generated_at: '2026-12-02 10:15',
+    person: {
+      name: 'G PRATHEEP',
+      employee_number: '17514',
+      designation: 'DATA CENTER SUPERINTENDENT',
+      responsibility_title: 'DATA CENTER SUPERINTENDENT',
+      grade: 'A5',
+      department_name: 'Information Systems',
+    },
+    summary: {
+      total_kpas: 1,
+      total_kpis: 1,
+      total_items: 1,
+      approved_items: 1,
+      total_weight_pct: 100,
+      overall_confirmed_pct: 80,
+      overall_reported_pct: 80,
+    },
+    rows: [],
+    extra_work: [
+      {
+        ref: 'EW-1',
+        id: 'extra-1',
+        title: 'Emergency DR Failover Drill',
+        instructions: 'Run weekend failover & submit log',
+        assigned_by_name: 'A G L C WIJETHUNGA',
+        assigned_by_epf: '11473',
+        due_date: '2026-12-15',
+        weight: 10,
+        confirmed_progress: 100,
+        reported_progress: 100,
+        earned_bonus: 10,
+        status: 'approved',
+      },
+    ],
+    extra_work_summary: {
+      total_items: 1,
+      approved_items: 1,
+      total_weight: 10,
+      earned_bonus: 10,
+      weighted_completion_pct: 100,
+    },
+    signatories: [],
+  }, 'http://127.0.0.1:5173/cpstl-logo.png');
+
+  assert.match(html, /Additional \/ Extra Work \(Bonus Marks\)/);
+  assert.match(html, /Emergency DR Failover Drill/);
+  assert.match(html, /A G L C WIJETHUNGA/);
+  assert.match(html, /<th>Weight \/ Bonus<\/th>/);
+  assert.match(html, /<th>Completed %<\/th>/);
+  assert.match(html, /<th>Status<\/th>/);
+  assert.match(html, /Bonus: \+10%/);
+  assert.match(html, /EXTRA WORK BONUS SUMMARY/);
 });

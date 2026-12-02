@@ -43,7 +43,13 @@ class PerformancePlanController extends Controller
             'department_scoped' => $editor,
             'plans' => $plans,
             'owners' => DB::table('users')->whereIn('id', $ownerIds)->orderBy('name')
-                ->get(['id', 'name', 'employee_number', 'designation']),
+                ->get(['id', 'name', 'employee_number', 'designation', 'avatar_path'])
+                ->map(function ($row) {
+                    $row->avatar_url = ProfilePhotoController::url((int) $row->id, $row->avatar_path);
+                    unset($row->avatar_path);
+
+                    return $row;
+                }),
             'departments' => DB::table('departments')->whereIn('id', $editor ? RequirePlanningAccess::departmentIds($request->user()) : $memberships->pluck('department_id')->unique())
                 ->orderBy('name')->get(['id', 'name', 'code', 'color']),
             'memberships' => $memberships,
@@ -350,12 +356,18 @@ class PerformancePlanController extends Controller
             'kpas' => $kpas,
         ];
 
-        $response = $this->createDraft($request, $cloned);
+        $clonedSource = $record->excel_source
+            ? ['cloned_from_plan_id' => (int) $record->id, 'cloned_from_code' => $record->code, 'cloned_at' => now()->toIso8601String()]
+            : null;
+        $response = $this->createDraft($request, $cloned, $clonedSource);
         $payload = $response->getData(true);
+        $ownerName = DB::table('users')->where('id', $targetOwner)->value('name');
 
         return response()->json([
             'id' => $payload['id'],
-            'message' => 'Plan cloned to '.$targetYear.' as a draft.',
+            'message' => $targetOwner !== (int) $source['owner_id'] && $ownerName
+                ? "Plan cloned for {$ownerName} ({$targetYear}) as a draft."
+                : 'Plan cloned to '.$targetYear.' as a draft.',
         ], 201);
     }
 

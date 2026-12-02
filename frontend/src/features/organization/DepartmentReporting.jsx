@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Maximize2, Minimize2, MousePointer2, Network, Save, Search, X } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Avatar, Empty, ErrorBox, Field } from '../../components/ui.jsx';
+import { AdminPhotoField } from '../../components/ProfilePhotoControl.jsx';
 import { ReportingGraph, reportingRoles } from './OrganizationChart.jsx';
 import OverallReporting from './OverallReporting.jsx';
 import './department-reporting.css';
@@ -20,8 +21,11 @@ function wouldCreateCycle(links, managerId, userId) {
   return false;
 }
 
-export default function DepartmentReporting({ data, onSaved }) {
+export default function DepartmentReporting({ data, managedDepartmentIds = null, onSaved, onPhotoUpdated }) {
   const departments = data.departments.filter(department => department.is_active);
+  const editableDepartments = Array.isArray(managedDepartmentIds)
+    ? departments.filter(department => managedDepartmentIds.map(Number).includes(Number(department.id)))
+    : departments;
   const [departmentId, setDepartmentId] = useState('overall');
   const [selected, setSelected] = useState(null);
   const [draft, setDraft] = useState({});
@@ -36,9 +40,9 @@ export default function DepartmentReporting({ data, onSaved }) {
   const people = data.memberships.filter(membership => String(membership.department_id) === departmentId)
     .flatMap(membership => {
       const user = data.users.find(person => Number(person.id) === Number(membership.user_id));
-      return user && user.system_role !== 'md' ? [{
+      return user && !['md', 'dept_admin'].includes(user.system_role) ? [{
         id: Number(user.id), name: user.name, employee_number: user.employee_number, is_active: user.is_active,
-        designation: user.designation, system_role: user.system_role,
+        designation: user.designation, system_role: user.system_role, avatar_url: user.avatar_url || null,
         responsibility: draft[user.id]?.responsibility ?? membership.responsibility,
         saved_responsibility: membership.responsibility, responsibility_title: membership.responsibility_title,
       }] : [];
@@ -93,6 +97,7 @@ export default function DepartmentReporting({ data, onSaved }) {
 
   function chooseDepartment(value) {
     if (dirty || busy) return;
+    if (value !== 'overall' && !editableDepartments.some(item => String(item.id) === String(value))) return;
     setDepartmentId(value);
     setSelected(null);
     setMembersOpen(false);
@@ -153,17 +158,17 @@ export default function DepartmentReporting({ data, onSaved }) {
     <div className="org-toolbar">
       <label>Department<select value={departmentId} disabled={dirty || busy} onChange={event => chooseDepartment(event.target.value)}>
         <option value="overall">Overall · Company structure</option>
-        {departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
+        {editableDepartments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
       </select></label>
       {departmentId !== 'overall' && <><button type="button" className="text-button company-back" aria-label="Overall structure" disabled={dirty || busy} onClick={() => chooseDepartment('overall')}><ArrowLeft size={15} />Overall</button><button type="button" className="btn btn-secondary" aria-expanded={membersOpen} onClick={() => setMembersOpen(value => !value)}><Search size={16} />Find person</button></>}
-      <span>{departmentId === 'overall' ? `${departments.length} departments` : `${people.length} people · ${links.length} reporting links`}</span>
+      <span>{departmentId === 'overall' ? (Array.isArray(managedDepartmentIds) ? `${editableDepartments.length} managed · ${departments.length} total departments` : `${departments.length} departments`) : `${people.length} people · ${links.length} reporting links`}</span>
       {dirty && <div className="reporting-actions">
         <button className="btn btn-secondary" disabled={busy} onClick={() => { setDraft({}); setError(null); }}>Discard changes</button>
         <button className="btn btn-primary" disabled={busy} onClick={save}><Save size={16} /> {busy ? 'Saving…' : 'Save changes'}</button>
       </div>}
     </div>
     {dirty && <p className="org-note" role="status">Unsaved changes for {pending.length} {pending.length === 1 ? 'person' : 'people'}. New lines are dashed. Save or discard to switch departments.</p>}
-    {departmentId === 'overall' ? <OverallReporting data={data} departments={departments} onSelectDepartment={chooseDepartment} /> : <>
+    {departmentId === 'overall' ? <OverallReporting data={data} departments={departments} managedDepartmentIds={managedDepartmentIds} onSelectDepartment={chooseDepartment} /> : <>
 
     {!people.length ? <Empty icon={Network} title={departmentId ? 'No members in this department' : 'Choose an active department'} text="Department assignments are managed from People." /> : <>
       <div className={`reporting-layout ${membersOpen ? 'reporting-settings-open' : 'reporting-map-only'}`}>
@@ -181,11 +186,15 @@ export default function DepartmentReporting({ data, onSaved }) {
           </select>
         </Field>
         {!person ? <div className="reporting-pick-hint"><MousePointer2 size={25} /><strong>Choose a person</strong><p>Click a card or find a department member above.</p></div> : <div className="reporting-person">
-          <div className="org-details"><Avatar name={person.name} /><div>
+          <div className="org-details"><Avatar name={person.name} src={person.avatar_url} /><div>
             <strong>{person.name}</strong>
             <p>{[person.employee_number, person.responsibility_title || person.designation, reportingRoles[person.responsibility]].filter(Boolean).join(' · ')}</p>
             <small>Reports to: {currentManagers.map(id => people.find(item => item.id === id)?.name ?? 'Former member').join(', ') || 'Unassigned'}</small>
           </div></div>
+          {onPhotoUpdated && <AdminPhotoField user={person} compact disabled={busy} onUploaded={(userId, avatarUrl) => {
+            onPhotoUpdated(userId, avatarUrl);
+            setMessage(avatarUrl ? 'Profile photo updated.' : 'Profile photo removed.');
+          }} />}
           <Field label="Workflow access" hint="Set this person’s HOF, manager or employee access in this department.">
             <select disabled={busy || person.system_role !== 'member'} value={person.responsibility}
               onChange={event => updatePerson({ responsibility: event.target.value })}>

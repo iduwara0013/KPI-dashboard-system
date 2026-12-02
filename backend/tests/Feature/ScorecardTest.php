@@ -168,5 +168,51 @@ class ScorecardTest extends TestCase
         $this->actingAs($editor)->getJson('/api/scorecard/'.$employee->id.'/2026')->assertOk();
         $this->actingAs($editor)->getJson('/api/scorecard/'.$outsider->id.'/2026')->assertForbidden();
         $this->actingAs($outsider)->getJson('/api/scorecard/'.$employee->id.'/2026')->assertForbidden();
+
+        // 4. Extra work appears separately as bonus marks without altering the 100% planned KPI total
+        $extraId = DB::table('extra_work_assignments')->insertGetId([
+            'owner_id' => $subManager->id,
+            'assignee_id' => $employee->id,
+            'department_id' => $department,
+            'year' => 2026,
+            'title' => 'Emergency DR Failover Drill',
+            'instructions' => 'Complete failover checklist',
+            'priority' => 'high',
+            'weight' => 10,
+            'due_date' => '2026-12-20',
+            'reported_progress' => 100,
+            'confirmed_progress' => 80,
+            'version' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('extra_work_tasks')->insert([
+            'assignment_id' => $extraId,
+            'parent_task_id' => null,
+            'manager_id' => $subManager->id,
+            'assignee_id' => $employee->id,
+            'reviewer_id' => $subManager->id,
+            'title' => 'Emergency DR Failover Drill',
+            'weight' => 1.0,
+            'due_date' => '2026-12-20',
+            'status' => 'in_progress',
+            'reported_progress' => 100,
+            'confirmed_progress' => 80,
+            'version' => 1,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $withExtra = $this->actingAs($employee)->getJson('/api/scorecard/'.$employee->id.'/2026')->assertOk()->json();
+        $this->assertEquals(100.0, $withExtra['summary']['total_weight_pct']);
+        $this->assertEquals(60.0, $withExtra['summary']['overall_confirmed_pct']);
+        $this->assertCount(1, $withExtra['extra_work']);
+        $this->assertSame('EW-1', $withExtra['extra_work'][0]['ref']);
+        $this->assertSame('Emergency DR Failover Drill', $withExtra['extra_work'][0]['title']);
+        $this->assertEquals(10.0, $withExtra['extra_work'][0]['weight']);
+        $this->assertEquals(80.0, $withExtra['extra_work'][0]['confirmed_progress']);
+        $this->assertEquals(8.0, $withExtra['extra_work'][0]['earned_bonus']);
+        $this->assertEquals(8.0, $withExtra['extra_work_summary']['earned_bonus']);
     }
 }

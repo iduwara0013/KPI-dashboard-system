@@ -81,13 +81,16 @@ export function statusLabel(status) {
 }
 
 export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
-  const { person, summary, rows, signatories, year, period_label: periodLabel, generated_at: generatedAt } = data;
+  const {
+    person, summary, rows, signatories, year, period_label: periodLabel, generated_at: generatedAt,
+    extra_work: extraWork = [], extra_work_summary: extraSummary = null,
+  } = data;
   const absLogo = logoUrl.startsWith('http') || logoUrl.startsWith('data:')
     ? logoUrl
     : (typeof window !== 'undefined' ? `${window.location.origin}${logoUrl}` : logoUrl);
 
   const tableBody = rows.length === 0
-    ? `<tr><td colspan="10" class="empty-cell">No published KPIs, activities or tasks are assigned for ${escapeHtml(year)}.</td></tr>`
+    ? `<tr><td colspan="11" class="empty-cell">No published KPIs, activities or tasks are assigned for ${escapeHtml(year)}.</td></tr>`
     : rows.map((row, index) => {
       const prev = index > 0 ? rows[index - 1] : null;
       const sameBsc = Boolean(prev && prev.balance_scorecard === row.balance_scorecard);
@@ -118,10 +121,76 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
           <strong>${fmtPct(row.confirmed_progress)}</strong>
           <div class="sub-meta">Earned: ${fmtPct(row.achieved_contribution_pct)}</div>
         </td>
+        <td class="center self-eval-cell">&nbsp;</td>
       </tr>`;
     }).join('');
 
   const sigCols = Math.max(1, Math.min(signatories.length, 4));
+  const extraWorkHtml = extraWork.length === 0 ? '' : `
+  <div class="extra-work-section">
+    <div class="extra-work-heading">
+      <span>Additional / Extra Work (Bonus Marks)</span>
+      <small>Separate from 100% Planned KPI Total</small>
+    </div>
+    <table class="scorecard extra-work-table">
+      <colgroup>
+        <col style="width:6%" />
+        <col style="width:35.5%" />
+        <col style="width:17.5%" />
+        <col style="width:10%" />
+        <col style="width:11.5%" />
+        <col style="width:10.5%" />
+        <col style="width:9%" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Ref</th>
+          <th>Additional / Extra Work Title</th>
+          <th>Assigned By</th>
+          <th>Weight / Bonus</th>
+          <th>Completed %</th>
+          <th>Status</th>
+          <th>Self Evaluation</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${extraWork.map(item => `<tr>
+          <td class="center ref-cell"><strong>${escapeHtml(item.ref)}</strong></td>
+          <td class="kpi-cell">
+            <strong>${escapeHtml(item.title)}</strong>
+            ${item.instructions ? `<div class="sub-meta">${escapeHtml(item.instructions)}</div>` : ''}
+            ${item.due_date ? `<div class="sub-meta">Due: ${escapeHtml(item.due_date)}</div>` : ''}
+          </td>
+          <td class="doc-cell">
+            <strong>${escapeHtml(item.assigned_by_name || '—')}</strong>
+            ${item.assigned_by_epf ? `<div class="sub-meta">EPF ${escapeHtml(item.assigned_by_epf)}</div>` : ''}
+          </td>
+          <td class="center weight-cell"><strong>${fmtPct(item.weight)}</strong></td>
+          <td class="center achieved-cell">
+            <strong>${fmtPct(item.confirmed_progress)}</strong>
+            <div class="sub-meta">Bonus: +${fmtPct(item.earned_bonus)}</div>
+          </td>
+          <td class="center freq-cell">
+            <span class="pill ${item.confirmed_progress >= 100 ? 'pill-ok' : item.confirmed_progress > 0 ? 'pill-mid' : 'pill-muted'}">${escapeHtml(statusLabel(item.status))}</span>
+          </td>
+          <td class="center self-eval-cell">&nbsp;</td>
+        </tr>`).join('')}
+      </tbody>
+      <tfoot>
+        <tr class="total-row extra-total-row">
+          <td colspan="3">
+            EXTRA WORK BONUS SUMMARY: ${escapeHtml(extraSummary?.total_items ?? extraWork.length)} Additional Assignments (${escapeHtml(extraSummary?.approved_items ?? 0)} Approved)
+            <span class="sub-total-note"> · Bonus marks do not alter the 100% Planned KPI Total</span>
+          </td>
+          <td class="center">${fmtPct(extraSummary?.total_weight ?? 0)}</td>
+          <td class="center">${fmtPct(extraSummary?.weighted_completion_pct ?? 0)}<div class="sub-total-note">Bonus: +${fmtPct(extraSummary?.earned_bonus ?? 0)}</div></td>
+          <td class="center">Bonus</td>
+          <td class="center self-eval-total">&nbsp;</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>`;
+
   const signaturesHtml = signatories.map(sig => `
     <div class="sig-box">
       <div class="sig-role">${escapeHtml(sig.role_label)}</div>
@@ -173,7 +242,8 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   .kpi-cell strong { display: block; font-size: 8.5pt; color: #0f172a; white-space: pre-line; font-weight: 600; line-height: 1.38; }
   .sub-meta { font-size: 7.8pt; color: #475569; margin-top: 3px; }
   .target-cell { font-weight: 700; background: #f8fafc; vertical-align: middle !important; }
-  .freq-cell, .weight-cell, .achieved-cell, .ref-cell { vertical-align: middle !important; }
+  .freq-cell, .weight-cell, .achieved-cell, .ref-cell, .self-eval-cell { vertical-align: middle !important; }
+  .self-eval-cell { background: #ffffff; }
   .act-list { margin: 0; padding: 0; list-style: none; }
   .act-item { margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1px dashed #e2e8f0; }
   .act-item:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
@@ -189,7 +259,13 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   .empty-cell { text-align: center; padding: 18px; color: #64748b; }
 
   .total-row td { background: #13273d !important; color: #ffffff !important; font-weight: 700; border-color: #13273d; font-size: 9.2pt; padding: 7px 6px; vertical-align: middle; }
+  .total-row td.self-eval-total { background: #ffffff !important; color: #13273d !important; border: 1.5px solid #13273d !important; }
   .total-row .sub-total-note { color: #cbd5e1; font-weight: 400; font-size: 7.8pt; }
+
+  .extra-work-section { margin-top: 10px; break-inside: avoid; }
+  .extra-work-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #fef3c7; color: #78350f; border: 1px solid #d97706; border-bottom: none; border-radius: 3px 3px 0 0; padding: 5px 8px; font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+  .extra-work-heading small { font-weight: 600; font-size: 7.6pt; text-transform: none; letter-spacing: 0; color: #92400e; }
+  .extra-total-row td { background: #1e3a5f !important; border-color: #1e3a5f !important; }
 
   .legend { margin-top: 6px; font-size: 8.2pt; color: #334155; border: 1px solid #cbd5e1; background: #f8fafc; padding: 4px 8px; border-radius: 3px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
@@ -229,16 +305,17 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
 
   <table class="scorecard">
     <colgroup>
-      <col style="width:7.5%" />
-      <col style="width:12%" />
-      <col style="width:3%" />
-      <col style="width:15.5%" />
-      <col style="width:5.5%" />
-      <col style="width:15%" />
-      <col style="width:26%" />
+      <col style="width:7%" />
+      <col style="width:11%" />
+      <col style="width:2.8%" />
+      <col style="width:14.5%" />
+      <col style="width:5%" />
+      <col style="width:14%" />
+      <col style="width:24.2%" />
       <col style="width:3.5%" />
+      <col style="width:5.5%" />
       <col style="width:6%" />
-      <col style="width:6%" />
+      <col style="width:6.5%" />
     </colgroup>
     <thead>
       <tr>
@@ -252,6 +329,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         <th>Freq</th>
         <th>KPI Measures</th>
         <th>Achieved %</th>
+        <th>Self Evaluation</th>
       </tr>
     </thead>
     <tbody>
@@ -265,9 +343,12 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         </td>
         <td class="center">${fmtPct(summary.total_weight_pct)}</td>
         <td class="center">${fmtPct(summary.overall_confirmed_pct)}</td>
+        <td class="center self-eval-total">&nbsp;</td>
       </tr>
     </tfoot>
   </table>
+
+  ${extraWorkHtml}
 
   <div class="legend">
     <span><strong>Monitoring Frequency:</strong> D - Daily | M - Monthly | QT - Quarterly | BA - Bi-Annually | A - Annually</span>

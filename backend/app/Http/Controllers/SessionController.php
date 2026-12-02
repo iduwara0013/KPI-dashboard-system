@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\RequireAdminAccess;
 use App\Http\Middleware\RequireDeliveryAccess;
 use App\Http\Middleware\RequirePlanningAccess;
 use App\Models\User;
+use App\Support\UserAccessMatrix;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,6 +28,7 @@ class SessionController extends Controller
                 ...$user->toArray(),
                 'workspaces' => RequireDeliveryAccess::roles($user),
                 'can_view_plans' => RequirePlanningAccess::canView($user),
+                'access' => UserAccessMatrix::resolve($user),
             ] : null,
             'csrf_token' => csrf_token(),
         ]);
@@ -51,7 +54,8 @@ class SessionController extends Controller
         $request->session()->regenerate();
         $request->session()->put('account_fingerprint', $request->user()->sessionFingerprint());
 
-        if (! in_array($request->user()->system_role, ['super_admin', 'md'], true) && ! RequirePlanningAccess::canView($request->user()) && RequireDeliveryAccess::roles($request->user()) === []) {
+        $hasDeptAdminScope = RequireAdminAccess::isDeptAdmin($request->user()) && RequireAdminAccess::managedDepartmentIds($request->user()) !== [];
+        if (! in_array($request->user()->system_role, ['super_admin', 'md'], true) && ! $hasDeptAdminScope && ! RequirePlanningAccess::canView($request->user()) && RequireDeliveryAccess::roles($request->user()) === []) {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

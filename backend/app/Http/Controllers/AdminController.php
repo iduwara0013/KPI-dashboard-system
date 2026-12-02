@@ -2,45 +2,320 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\RequireAdminAccess;
 use App\Models\User;
+use App\Support\UserAccessMatrix;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
-    public function workspace(): JsonResponse
+    public function workspace(Request $request): JsonResponse
     {
-        return response()->json([
-            'users' => DB::table('users')
-                ->orderBy('name')
-                ->get(['id', 'name', 'email', 'employee_number', 'designation', 'grade', 'contact', 'personnel_area', 'source_function', 'system_role', 'is_active', 'must_change_password', 'email_verified_at', 'password_changed_at', 'created_at', 'updated_at'])
-                ->map(function ($u) {
-                    $u->is_active = (bool) $u->is_active;
-                    $u->must_change_password = (bool) $u->must_change_password;
+        $actor = $request->user();
+        $isSuperAdmin = RequireAdminAccess::isSuperAdmin($actor);
+        $managedDeptIds = RequireAdminAccess::managedDepartmentIds($actor);
 
-                    return $u;
-                }),
-            'departments' => DB::table('departments')->orderBy('name')->get()->map(function ($department) {
-                $department->is_active = (bool) $department->is_active;
+        $departments = DB::table('departments')->orderBy('name')->get()->map(function ($department) {
+            $department->is_active = (bool) $department->is_active;
 
-                return $department;
-            }),
-            'memberships' => DB::table('department_memberships')->get(),
-            'reporting' => DB::table('reporting_relationships')->get(),
-            'activity' => DB::table('admin_activity')
+            return $department;
+        });
+
+        $allMemberRows = DB::table('department_memberships as m')
+            ->join('users as u', 'u.id', '=', 'm.user_id')
+            ->where('u.is_active', true)
+            ->whereNotIn('u.system_role', ['md', 'dept_admin'])
+            ->get(['m.department_id', 'm.responsibility', 'm.responsibility_title', 'u.id', 'u.name', 'u.designation', 'u.system_role', 'u.avatar_path']);
+
+        $departmentSummaries = [];
+        foreach ($departments as $department) {
+            $rows = $allMemberRows->where('department_id', $department->id);
+            $heads = $rows
+                ->filter(fn ($row) => $row->responsibility === 'hof' && $row->system_role === 'member')
+                ->map(fn ($row) => [
+                    'id' => (int) $row->id,
+                    'name' => $row->name,
+                    'title' => $row->responsibility_title ?: ($row->designation ?: 'HOF'),
+                    'avatar_url' => ProfilePhotoController::url((int) $row->id, $row->avatar_path),
+                ])
+                ->values()
+                ->all();
+            $departmentSummaries[(int) $department->id] = [
+                'member_count' => $rows->count(),
+                'heads' => $heads,
+            ];
+        }
+
+        $userColumns = ['id', 'name', 'email', 'employee_number', 'designation', 'grade', 'contact', 'personnel_area', 'source_function', 'system_role', 'is_active', 'must_change_password', 'email_verified_at', 'password_changed_at', 'avatar_path', 'created_at', 'updated_at'];
+
+        if ($isSuperAdmin) {
+            $users = DB::table('users')->orderBy('name')->get($userColumns);
+            $memberships = DB::table('department_memberships')->get();
+            $reporting = DB::table('reporting_relationships')->get();
+            $activity = DB::table('admin_activity')
                 ->leftJoin('users', 'users.id', '=', 'admin_activity.actor_id')
                 ->select('admin_activity.id', 'admin_activity.action', 'admin_activity.subject', 'admin_activity.created_at', 'users.name as actor_name')
-                ->orderByDesc('admin_activity.id')->limit(60)->get(),
+                ->orderByDesc('admin_activity.id')->limit(60)->get();
+        } else {
+            $deptMemberships = DB::table('department_memberships')->whereIn('department_id', $managedDeptIds)->get();
+            $scopedUserIds = $deptMemberships->pluck('user_id')->map(fn ($id) => (int) $id)->push((int) $actor->id)->unique()->values()->all();
+            $users = DB::table('users')
+                ->whereIn('id', $scopedUserIds)
+                ->where(fn ($query) => $query->whereIn('system_role', ['member', 'plan_editor'])->orWhere('id', $actor->id))
+                ->orderBy('name')
+                ->get($userColumns);
+            $allowedUserIds = $users->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $memberships = $deptMemberships->filter(fn ($m) => in_array((int) $m->user_id, $allowedUserIds, true))->values();
+            $reporting = DB::table('reporting_relationships')->whereIn('department_id', $managedDeptIds)->get();
+            $activity = DB::table('admin_activity')
+                ->leftJoin('users', 'users.id', '=', 'admin_activity.actor_id')
+                ->where('admin_activity.actor_id', $actor->id)
+                ->select('admin_activity.id', 'admin_activity.action', 'admin_activity.subject', 'admin_activity.created_at', 'users.name as actor_name')
+                ->orderByDesc('admin_activity.id')->limit(60)->get();
+        }
+
+        $users = $users->map(function ($u) {
+            $u->is_active = (bool) $u->is_active;
+            $u->must_change_password = (bool) $u->must_change_password;
+            $u->avatar_url = ProfilePhotoController::url((int) $u->id, $u->avatar_path ?? null);
+            unset($u->avatar_path);
+
+            return $u;
+        });
+
+        $accessMatrix = UserAccessMatrix::resolveBatch($users, $memberships, $departments);
+
+        return response()->json([
+            'is_super_admin' => $isSuperAdmin,
+            'managed_department_ids' => $managedDeptIds,
+            'department_summaries' => $departmentSummaries,
+            'access_matrix' => $accessMatrix,
+            'users' => $users,
+            'departments' => $departments,
+            'memberships' => $memberships,
+            'reporting' => $reporting,
+            'activity' => $activity,
         ]);
+    }
+
+    public function toggleAccessMatrix(Request $request, int $user): JsonResponse
+    {
+        $actor = $request->user();
+        $isSuperAdmin = RequireAdminAccess::isSuperAdmin($actor);
+        $managedDeptIds = RequireAdminAccess::managedDepartmentIds($actor);
+
+        $data = $request->validate([
+            'key' => ['required', Rule::in([...UserAccessMatrix::ROLE_KEYS, ...UserAccessMatrix::FEATURE_KEYS])],
+            'enabled' => ['required', 'boolean'],
+            'department_id' => ['nullable', 'integer'],
+        ]);
+
+        $key = (string) $data['key'];
+        $enabled = (bool) $data['enabled'];
+
+        $result = DB::transaction(function () use ($request, $actor, $isSuperAdmin, $managedDeptIds, $user, $key, $enabled, $data): array {
+            DB::table('users')->orderBy('id')->lockForUpdate()->get(['id']);
+            $target = User::findOrFail($user);
+            $before = [
+                'system_role' => $target->system_role,
+                'access' => UserAccessMatrix::resolve($target),
+            ];
+
+            if (! $isSuperAdmin) {
+                abort_if(
+                    in_array($key, UserAccessMatrix::SUPER_ADMIN_ONLY_KEYS, true),
+                    403,
+                    'Only a Super Administrator can change Super Admin, Department Admin, or MD access.'
+                );
+                if ($target->id !== $actor->id) {
+                    abort_if(
+                        in_array($target->system_role, ['super_admin', 'md', 'dept_admin'], true) || UserAccessMatrix::hasRoleGrant($target->id, 'dept_admin'),
+                        403,
+                        'You cannot modify access for administrator or executive accounts.'
+                    );
+                }
+                $inScope = DB::table('department_memberships')
+                    ->where('user_id', $target->id)
+                    ->whereIn('department_id', $managedDeptIds)
+                    ->exists();
+                abort_unless($inScope, 403, 'You can only manage access for people within your assigned department.');
+            }
+
+            if ($target->id === $actor->id && ! $enabled && in_array($key, ['super_admin', 'dept_admin'], true)) {
+                throw ValidationException::withMessages(['key' => 'You cannot remove your own administrator access.']);
+            }
+
+            $activeMemberships = DB::table('department_memberships as m')
+                ->join('departments as d', 'd.id', '=', 'm.department_id')
+                ->where('m.user_id', $target->id)
+                ->where('d.is_active', true)
+                ->get(['m.*']);
+
+            $revokeSessions = false;
+
+            if (in_array($key, UserAccessMatrix::FEATURE_KEYS, true)) {
+                DB::table('user_access_grants')->updateOrInsert(
+                    ['user_id' => $target->id, 'access_key' => 'feature.'.$key],
+                    ['allowed' => $enabled, 'updated_by' => $actor->id, 'updated_at' => now(), 'created_at' => now()]
+                );
+            } elseif ($key === 'plan_editor') {
+                if ($enabled) {
+                    if ($activeMemberships->isEmpty()) {
+                        throw ValidationException::withMessages(['key' => 'Assign this person to a department first before enabling Plan Editor access.']);
+                    }
+                    if (in_array($target->system_role, ['super_admin', 'md'], true)) {
+                        throw ValidationException::withMessages(['key' => 'Super Admin and MD accounts cannot be assigned department-scoped Plan Editor access.']);
+                    }
+                    DB::table('user_access_grants')->updateOrInsert(
+                        ['user_id' => $target->id, 'access_key' => 'role.plan_editor'],
+                        ['allowed' => true, 'updated_by' => $actor->id, 'updated_at' => now(), 'created_at' => now()]
+                    );
+                } else {
+                    DB::table('user_access_grants')->where('user_id', $target->id)->where('access_key', 'role.plan_editor')->delete();
+                    if ($target->system_role === 'plan_editor') {
+                        $target->system_role = UserAccessMatrix::hasRoleGrant($target->id, 'dept_admin') ? 'dept_admin' : 'member';
+                        $revokeSessions = true;
+                    }
+                }
+            } elseif ($key === 'dept_admin') {
+                if ($enabled) {
+                    if ($activeMemberships->isEmpty()) {
+                        throw ValidationException::withMessages(['key' => 'Assign this person to a department first before enabling Department Admin access.']);
+                    }
+                    if (in_array($target->system_role, ['super_admin', 'md'], true)) {
+                        throw ValidationException::withMessages(['key' => 'Super Admin already has full control; MD is company-wide read-only.']);
+                    }
+                    DB::table('user_access_grants')->updateOrInsert(
+                        ['user_id' => $target->id, 'access_key' => 'role.dept_admin'],
+                        ['allowed' => true, 'updated_by' => $actor->id, 'updated_at' => now(), 'created_at' => now()]
+                    );
+                } else {
+                    DB::table('user_access_grants')->where('user_id', $target->id)->where('access_key', 'role.dept_admin')->delete();
+                    if ($target->system_role === 'dept_admin') {
+                        $target->system_role = UserAccessMatrix::hasRoleGrant($target->id, 'plan_editor') ? 'plan_editor' : 'member';
+                        $revokeSessions = true;
+                    }
+                }
+            } elseif ($key === 'super_admin') {
+                if ($enabled) {
+                    $target->system_role = 'super_admin';
+                    DB::table('user_access_grants')->where('user_id', $target->id)->whereIn('access_key', ['role.dept_admin', 'role.plan_editor'])->delete();
+                    $revokeSessions = true;
+                } else {
+                    $target->system_role = 'member';
+                    $revokeSessions = true;
+                }
+            } elseif ($key === 'md') {
+                if ($enabled) {
+                    if ($activeMemberships->isNotEmpty()) {
+                        throw ValidationException::withMessages(['key' => 'Remove department memberships before assigning Managing Director access.']);
+                    }
+                    $otherMd = DB::table('users')->where('system_role', 'md')->where('is_active', true)->where('id', '!=', $target->id)->exists();
+                    if ($otherMd) {
+                        throw ValidationException::withMessages(['key' => 'The company already has an active Managing Director account.']);
+                    }
+                    $target->system_role = 'md';
+                    DB::table('user_access_grants')->where('user_id', $target->id)->whereIn('access_key', ['role.dept_admin', 'role.plan_editor'])->delete();
+                    $revokeSessions = true;
+                } else {
+                    $target->system_role = 'member';
+                    $revokeSessions = true;
+                }
+            } elseif (in_array($key, ['hof', 'manager', 'employee'], true)) {
+                if (in_array($target->system_role, ['super_admin', 'md'], true)) {
+                    throw ValidationException::withMessages(['key' => 'Department workflow roles apply to department staff accounts.']);
+                }
+                $scopedMemberships = $isSuperAdmin
+                    ? $activeMemberships
+                    : $activeMemberships->filter(fn ($m) => in_array((int) $m->department_id, $managedDeptIds, true))->values();
+                $targetMembership = isset($data['department_id'])
+                    ? $scopedMemberships->firstWhere('department_id', (int) $data['department_id'])
+                    : $scopedMemberships->first();
+                if (! $targetMembership) {
+                    throw ValidationException::withMessages(['key' => 'Assign this person to an active department first.']);
+                }
+                $deptId = (int) $targetMembership->department_id;
+
+                if ($enabled) {
+                    if ($key === 'employee' && in_array($targetMembership->responsibility, ['hof', 'manager'], true)) {
+                        $hasReports = DB::table('reporting_relationships')->where('department_id', $deptId)->where('manager_id', $target->id)->exists();
+                        if ($hasReports) {
+                            throw ValidationException::withMessages(['key' => 'Reassign this person’s direct reports before changing them to Employee.']);
+                        }
+                    }
+                    if (in_array($target->system_role, ['plan_editor', 'dept_admin'], true)) {
+                        DB::table('user_access_grants')->updateOrInsert(
+                            ['user_id' => $target->id, 'access_key' => 'role.'.$target->system_role],
+                            ['allowed' => true, 'updated_by' => $actor->id, 'updated_at' => now(), 'created_at' => now()]
+                        );
+                        $target->system_role = 'member';
+                        $revokeSessions = true;
+                    }
+                    DB::table('department_memberships')
+                        ->where('user_id', $target->id)
+                        ->where('department_id', $deptId)
+                        ->update(['responsibility' => $key, 'updated_at' => now()]);
+                } else {
+                    if ($key === 'employee') {
+                        throw ValidationException::withMessages(['key' => 'Tick Manager or HOF to switch roles, or deactivate this account from People.']);
+                    }
+                    if ($targetMembership->responsibility === $key) {
+                        $hasReports = DB::table('reporting_relationships')->where('department_id', $deptId)->where('manager_id', $target->id)->exists();
+                        if ($hasReports) {
+                            throw ValidationException::withMessages(['key' => 'Reassign this person’s direct reports before removing leadership access.']);
+                        }
+                        DB::table('department_memberships')
+                            ->where('user_id', $target->id)
+                            ->where('department_id', $deptId)
+                            ->update(['responsibility' => 'employee', 'updated_at' => now()]);
+                    }
+                }
+            }
+
+            if ($revokeSessions) {
+                $target->setRememberToken(Str::random(60));
+                $target->save();
+                if (config('session.driver') === 'database') {
+                    DB::table(config('session.table', 'sessions'))->where('user_id', $target->id)->delete();
+                }
+            }
+
+            $freshAccess = UserAccessMatrix::resolve($target);
+            $after = [
+                'key' => $key,
+                'enabled' => $enabled,
+                'system_role' => $target->system_role,
+                'access' => $freshAccess,
+            ];
+            $this->record($request, 'access_matrix.updated', $target->name.' ('.$key.'='.($enabled ? 'on' : 'off').')', $before, $after);
+
+            return [
+                'user' => [
+                    'id' => $target->id,
+                    'system_role' => $target->system_role,
+                    'is_active' => (bool) $target->is_active,
+                ],
+                'memberships' => DB::table('department_memberships')->where('user_id', $target->id)->get(),
+                'access' => $freshAccess,
+            ];
+        });
+
+        return response()->json($result);
     }
 
     public function saveUser(Request $request, ?User $user = null): JsonResponse
     {
+        $actor = $request->user();
+        $isSuperAdmin = RequireAdminAccess::isSuperAdmin($actor);
+        $managedDeptIds = RequireAdminAccess::managedDepartmentIds($actor);
+
         $request->merge([
             'email' => ! $request->filled('email') && str_ends_with((string) $user?->email, '@directory.cpstl.invalid') ? $user->email : strtolower(trim((string) $request->input('email'))),
             'employee_number' => strtoupper(trim((string) $request->input('employee_number'))),
@@ -54,7 +329,7 @@ class AdminController extends Controller
             'grade' => ['nullable', 'string', 'max:30'],
             'contact' => ['sometimes', 'nullable', 'string', 'max:40'],
             'personnel_area' => ['sometimes', 'nullable', 'string', 'max:120'],
-            'system_role' => ['required', Rule::in(['super_admin', 'md', 'plan_editor', 'member'])],
+            'system_role' => ['required', Rule::in(['super_admin', 'dept_admin', 'md', 'plan_editor', 'member'])],
             'is_active' => ['required', 'boolean'],
             'password' => [$exists ? 'nullable' : 'required', 'string', 'min:6', 'max:128'],
             'memberships' => ['present', 'array', 'max:30'],
@@ -68,6 +343,9 @@ class AdminController extends Controller
         if ($data['system_role'] === 'md' && $data['memberships'] !== []) {
             throw ValidationException::withMessages(['memberships' => 'The Managing Director has company-wide access and cannot be assigned to a department.']);
         }
+        if ($data['system_role'] === 'dept_admin' && $data['memberships'] === []) {
+            throw ValidationException::withMessages(['memberships' => 'Assign at least one department to a Department Admin.']);
+        }
         if ($data['is_active'] && str_ends_with($data['email'], '@pending.cpstl.invalid')) {
             throw ValidationException::withMessages(['email' => 'Enter the employee’s work email before activating the account.']);
         }
@@ -75,11 +353,41 @@ class AdminController extends Controller
             throw ValidationException::withMessages(['password' => 'Set an initial password before activating the imported account.']);
         }
 
-        if ($user?->id === $request->user()->id && (! $data['is_active'] || $data['system_role'] !== 'super_admin')) {
+        if ($user?->id === $actor->id && (! $data['is_active'] || $data['system_role'] !== $actor->system_role)) {
             throw ValidationException::withMessages(['system_role' => 'You cannot deactivate or remove administrator access from your current account.']);
         }
 
-        $saved = DB::transaction(function () use ($request, $user, $data, $exists) {
+        if (! $isSuperAdmin) {
+            if ($exists && $user->id === $actor->id) {
+                $submittedIds = collect($data['memberships'])->pluck('department_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+                $expectedIds = collect($managedDeptIds)->sort()->values()->all();
+                if ($submittedIds !== $expectedIds) {
+                    throw ValidationException::withMessages(['memberships' => 'Only a Super Administrator can change your assigned departments.']);
+                }
+            } else {
+                if ($exists) {
+                    abort_if(in_array($user->system_role, ['super_admin', 'md', 'dept_admin'], true), 403, 'You cannot modify administrator or executive accounts.');
+                    $inScope = DB::table('department_memberships')
+                        ->where('user_id', $user->id)
+                        ->whereIn('department_id', $managedDeptIds)
+                        ->exists();
+                    abort_unless($inScope, 403, 'You can only manage people within your assigned department.');
+                }
+                if (! in_array($data['system_role'], ['member', 'plan_editor'], true)) {
+                    throw ValidationException::withMessages(['system_role' => 'Department administrators can only assign Team member or Plan editor access.']);
+                }
+            }
+            if ($data['memberships'] === []) {
+                throw ValidationException::withMessages(['memberships' => 'Assign the person to your managed department.']);
+            }
+            foreach ($data['memberships'] as $index => $membership) {
+                if (! in_array((int) $membership['department_id'], $managedDeptIds, true)) {
+                    throw ValidationException::withMessages(["memberships.$index.department_id" => 'You can only assign people to your managed department.']);
+                }
+            }
+        }
+
+        $saved = DB::transaction(function () use ($request, $user, $data, $exists, $isSuperAdmin, $managedDeptIds) {
             // Serialize organization edits, including graph validation, across administrators.
             DB::table('users')->orderBy('id')->lockForUpdate()->get(['id']);
             if ($data['system_role'] === 'md' && $data['is_active']
@@ -94,7 +402,26 @@ class AdminController extends Controller
                     ->where('department_id', $membership['department_id'])->pluck('manager_id')->all();
             }
             unset($membership);
-            $this->validateReporting($data, $user?->id);
+
+            $preservedMemberships = [];
+            if ($exists && ! $isSuperAdmin) {
+                $preservedMemberships = collect($before['memberships'] ?? [])
+                    ->filter(fn ($m) => ! in_array((int) $m->department_id, $managedDeptIds, true))
+                    ->map(fn ($m) => [
+                        'department_id' => (int) $m->department_id,
+                        'responsibility' => $m->responsibility,
+                        'responsibility_title' => $m->responsibility_title,
+                        'manager_ids' => collect($before['reporting'] ?? [])
+                            ->where('department_id', $m->department_id)
+                            ->pluck('manager_id')
+                            ->map(fn ($id) => (int) $id)
+                            ->all(),
+                    ])
+                    ->values()
+                    ->all();
+            }
+
+            $this->validateReporting([...$data, 'memberships' => [...$data['memberships'], ...$preservedMemberships]], $user?->id);
             $attributes = collect($data)->except(['memberships', 'password'])->all();
             $revokeSessions = $exists && (! empty($data['password']) || (bool) $user->is_active !== (bool) $data['is_active'] || $user->system_role !== $data['system_role']);
             if (! empty($data['password'])) {
@@ -105,7 +432,7 @@ class AdminController extends Controller
                 $saved->setRememberToken(Str::random(60));
             }
             $saved->fill($attributes)->save();
-            if (! empty($data['password']) && $saved->system_role !== 'super_admin' && str_ends_with($saved->email, '@directory.cpstl.invalid')) {
+            if (! empty($data['password']) && ! in_array($saved->system_role, ['super_admin', 'dept_admin'], true) && str_ends_with($saved->email, '@directory.cpstl.invalid')) {
                 $saved->must_change_password = true;
                 $saved->password_changed_at = null;
                 $saved->save();
@@ -114,8 +441,13 @@ class AdminController extends Controller
                 DB::table(config('session.table', 'sessions'))->where('user_id', $saved->id)->delete();
             }
 
-            DB::table('reporting_relationships')->where('user_id', $saved->id)->delete();
-            DB::table('department_memberships')->where('user_id', $saved->id)->delete();
+            if ($isSuperAdmin) {
+                DB::table('reporting_relationships')->where('user_id', $saved->id)->delete();
+                DB::table('department_memberships')->where('user_id', $saved->id)->delete();
+            } else {
+                DB::table('reporting_relationships')->where('user_id', $saved->id)->whereIn('department_id', $managedDeptIds)->delete();
+                DB::table('department_memberships')->where('user_id', $saved->id)->whereIn('department_id', $managedDeptIds)->delete();
+            }
             foreach ($data['memberships'] as $membership) {
                 $title = array_key_exists('responsibility_title', $membership)
                     ? $membership['responsibility_title']
@@ -147,6 +479,13 @@ class AdminController extends Controller
         DB::transaction(function () use ($request, $user): void {
             DB::table('users')->orderBy('id')->lockForUpdate()->get(['id']);
             $person = User::findOrFail($user);
+            if (! RequireAdminAccess::isSuperAdmin($request->user())) {
+                $managedDeptIds = RequireAdminAccess::managedDepartmentIds($request->user());
+                abort_if(in_array($person->system_role, ['super_admin', 'md', 'dept_admin'], true), 403, 'You cannot remove administrator or executive accounts.');
+                $personDeptIds = DB::table('department_memberships')->where('user_id', $user)->pluck('department_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+                abort_if($personDeptIds === [] || array_intersect($personDeptIds, $managedDeptIds) === [], 403, 'You can only remove people within your assigned department.');
+                abort_if(array_diff($personDeptIds, $managedDeptIds) !== [], 403, 'This person also belongs to another department and can only be removed by a Super Administrator.');
+            }
             abort_if(DB::table('reporting_relationships')->where('manager_id', $user)->exists(), 409,
                 'Reassign this person’s direct reports before removing the account.');
 
@@ -155,6 +494,7 @@ class AdminController extends Controller
             DB::table('work_notifications')->where('user_id', $user)->delete();
             DB::table('sessions')->where('user_id', $user)->delete();
             DB::table('password_reset_tokens')->where('email', $person->email)->delete();
+            $avatarPath = $person->avatar_path;
             try {
                 $person->delete();
             } catch (QueryException $exception) {
@@ -162,6 +502,9 @@ class AdminController extends Controller
                     abort(409, 'This person is linked to saved work or audit history. Keep the account inactive to preserve those records.');
                 }
                 throw $exception;
+            }
+            if ($avatarPath) {
+                Storage::disk('local')->delete($avatarPath);
             }
 
             $this->record($request, 'user.removed', $person->name, $person->only(['id', 'employee_number']), null);
@@ -202,6 +545,14 @@ class AdminController extends Controller
 
     public function saveDepartmentReporting(Request $request, int $department): JsonResponse
     {
+        if (! RequireAdminAccess::isSuperAdmin($request->user())) {
+            abort_unless(
+                in_array($department, RequireAdminAccess::managedDepartmentIds($request->user()), true),
+                403,
+                'You can only manage reporting for your assigned department.'
+            );
+        }
+
         $data = $request->validate([
             'changes' => ['required', 'array', 'max:500'],
             'changes.*.user_id' => ['required', 'integer', 'distinct', 'min:1'],

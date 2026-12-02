@@ -18,21 +18,26 @@ export function defaultDeliveryPage(user) {
 export function resolveWorkspace(pathname, user) {
   const path = pathname.replace(/\/$/, '') || '/';
   const role = user.system_role;
+  const userAccess = user.access || null;
+  const hasFeature = (key, fallback) => (userAccess && Object.hasOwn(userAccess, key) ? Boolean(userAccess[key]) : fallback);
+  const isSuperAdmin = role === 'super_admin';
+  const isDeptAdmin = role === 'dept_admin' || Boolean(userAccess?.dept_admin);
+  const isPlanEditor = role === 'plan_editor' || Boolean(userAccess?.plan_editor);
   const member = role === 'member';
   const hof = member && user.workspaces?.includes('hof');
   const delivery = member && user.workspaces?.some(role => ['hof', 'manager', 'employee'].includes(role));
   if (path === '/delivery/reviews' && hof) return { workspace: 'hof', page: 'reviews' };
   if (path === '/delivery/documents' && hof) return { workspace: 'hof', page: 'documents' };
-  const home = { super_admin: 'admin', plan_editor: 'planning', md: 'md' }[role]
+  const home = { super_admin: 'admin', dept_admin: 'admin', plan_editor: 'planning', md: 'md' }[role]
     ?? (hof ? 'hof' : 'delivery');
   const access = {
-    admin: role === 'super_admin',
-    planning: role === 'plan_editor' || (delivery && user.can_view_plans),
+    admin: isSuperAdmin || isDeptAdmin,
+    planning: isPlanEditor || (delivery && user.can_view_plans),
     md: role === 'md',
     hof,
     delivery,
-    display: role === 'md' || (member && user.workspaces?.some(role => ['hof', 'manager'].includes(role))),
-    'kpi-results': ['md', 'plan_editor', 'member'].includes(role),
+    display: hasFeature('tv_display', role === 'md' || (member && user.workspaces?.some(role => ['hof', 'manager'].includes(role)))),
+    'kpi-results': hasFeature('monthly_kpi', ['md', 'plan_editor', 'member'].includes(role) || isPlanEditor),
   };
 
   if (path === '/display' || path === '/kpi-results') {
@@ -47,7 +52,17 @@ export function resolveWorkspace(pathname, user) {
     = path === '/' ? [home] : path.slice(1).split('/');
   if (extra.length || !Object.hasOwn(pages, workspace) || !pages[workspace].includes(page)) return { error: 'not_found' };
   const editorOnly = workspace === 'planning' && ['allocations', 'extra', 'work'].includes(page);
-  if (!access[workspace] || (editorOnly && role !== 'plan_editor')) return { error: 'forbidden' };
+  const superAdminOnly = workspace === 'admin' && page === 'departments';
+  const featureByPage = { results: 'monthly_kpi', extra: 'extra_work', incidents: 'incidents', documents: 'documents' };
+  const requiredFeature = featureByPage[page];
+  if (
+    !access[workspace]
+    || (editorOnly && !isPlanEditor)
+    || (superAdminOnly && !isSuperAdmin)
+    || (requiredFeature && !hasFeature(requiredFeature, true))
+  ) {
+    return { error: 'forbidden' };
+  }
   return { workspace, page };
 }
 

@@ -482,7 +482,7 @@ function DirectDeductionForm({ data, onClose, onSaved }) {
       </Field>
       <div className="form-grid">
         <Field label="Performance deduction (%)" required hint={targetTaskId ? 'Deducted only from the selected person’s score.' : 'Deducted from this activity’s score.'}>
-          <input type="number" min="0.01" max="100" step="0.5" required value={deductionPct} onChange={e => setDeductionPct(e.target.value)} />
+          <input type="number" min="0.01" max="100" step="0.01" required value={deductionPct} onChange={e => setDeductionPct(e.target.value)} />
         </Field>
         <Field label="Severity" required>
           <select value={severity} onChange={e => setSeverity(e.target.value)}>

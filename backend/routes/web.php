@@ -18,6 +18,7 @@ use App\Http\Controllers\OrganizationChartController;
 use App\Http\Controllers\PerformancePlanController;
 use App\Http\Controllers\PersonalAllocationController;
 use App\Http\Controllers\PlanWorkController;
+use App\Http\Controllers\ProfilePhotoController;
 use App\Http\Controllers\ScorecardController;
 use App\Http\Controllers\ServiceIncidentController;
 use App\Http\Controllers\SessionController;
@@ -27,7 +28,9 @@ use App\Http\Controllers\WorkChangeController;
 use App\Http\Middleware\EnforceExecutiveReadOnly;
 use App\Http\Middleware\EnsureWorkspaceIdentity;
 use App\Http\Middleware\NormalizeJsonIdentifiers;
+use App\Http\Middleware\RequireAdminAccess;
 use App\Http\Middleware\RequireDeliveryAccess;
+use App\Http\Middleware\RequireFeatureAccess;
 use App\Http\Middleware\RequirePlanningAccess;
 use App\Http\Middleware\RequireSystemAdmin;
 use Illuminate\Support\Facades\Route;
@@ -39,8 +42,11 @@ Route::get('/', function () {
 Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecutiveReadOnly::class, NormalizeJsonIdentifiers::class])->group(function () {
     Route::get('/session', [SessionController::class, 'show']);
     Route::get('/organization-chart', [OrganizationChartController::class, 'show'])->middleware('auth');
-    Route::get('/display/workspace', [TvDisplayController::class, 'workspace'])->middleware('auth');
+    Route::get('/display/workspace', [TvDisplayController::class, 'workspace'])->middleware(['auth', RequireFeatureAccess::class.':tv_display']);
     Route::middleware('auth')->group(function () {
+        Route::get('/users/{user}/avatar', [ProfilePhotoController::class, 'show'])->whereNumber('user');
+        Route::post('/profile/avatar', [ProfilePhotoController::class, 'uploadSelf'])->middleware('throttle:30,1');
+        Route::delete('/profile/avatar', [ProfilePhotoController::class, 'removeSelf'])->middleware('throttle:30,1');
         Route::post('/notifications/{notification}/archive', [NotificationController::class, 'archive'])->whereNumber('notification');
         Route::get('/notifications', [NotificationController::class, 'index']);
         Route::post('/notifications/read-all', [NotificationController::class, 'read']);
@@ -53,7 +59,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::delete('/{alignment}', [KpiAlignmentController::class, 'destroy'])->whereNumber('alignment')->middleware('throttle:30,1');
         Route::get('/trace', [KpiAlignmentController::class, 'trace']);
     });
-    Route::middleware('auth')->prefix('kpi-results')->group(function () {
+    Route::middleware(['auth', RequireFeatureAccess::class.':monthly_kpi'])->prefix('kpi-results')->group(function () {
         Route::get('/workspace', [MonthlyKpiResultController::class, 'workspace']);
         Route::post('/submit', [MonthlyKpiResultController::class, 'submit'])->middleware('throttle:30,1');
         Route::post('/review', [MonthlyKpiResultController::class, 'review'])->middleware('throttle:30,1');
@@ -73,9 +79,9 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/draft', [PersonalAllocationController::class, 'save'])->middleware('throttle:30,1');
         Route::post('/{allocation}/publish', [PersonalAllocationController::class, 'publish'])->whereNumber('allocation')->middleware('throttle:30,1');
     });
-    Route::middleware('auth')->get('/scorecard/{owner}/{year}', [ScorecardController::class, 'show'])->whereNumber(['owner', 'year']);
+    Route::middleware(['auth', RequireFeatureAccess::class.':scorecard'])->get('/scorecard/{owner}/{year}', [ScorecardController::class, 'show'])->whereNumber(['owner', 'year']);
     Route::middleware('auth')->get('/attachments/{attachment}', [EvidenceAttachmentController::class, 'download'])->whereNumber('attachment');
-    Route::middleware('auth')->prefix('evaluation-documents')->group(function () {
+    Route::middleware(['auth', RequireFeatureAccess::class.':documents'])->prefix('evaluation-documents')->group(function () {
         Route::get('/workspace', [SourceDocumentController::class, 'workspace']);
         Route::get('/assignments/{assignment}', [SourceDocumentController::class, 'forAssignment'])->whereNumber('assignment');
         Route::post('/upload', [SourceDocumentController::class, 'upload'])->middleware('throttle:30,1');
@@ -84,7 +90,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::get('/export/person/{owner}/{year}', [SourceDocumentController::class, 'exportPersonZip'])->whereNumber(['owner', 'year']);
         Route::get('/export/team/{year}', [SourceDocumentController::class, 'exportTeamZip'])->whereNumber('year');
     });
-    Route::middleware('auth')->prefix('incidents')->group(function () {
+    Route::middleware(['auth', RequireFeatureAccess::class.':incidents'])->prefix('incidents')->group(function () {
         Route::get('/workspace', [ServiceIncidentController::class, 'workspace']);
         Route::post('/report', [ServiceIncidentController::class, 'report'])->middleware('throttle:30,1');
         Route::post('/{incident}/acknowledge', [ServiceIncidentController::class, 'acknowledge'])->whereNumber('incident')->middleware('throttle:30,1');
@@ -98,7 +104,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/appraisals/freeze', [AppraisalReportController::class, 'freeze'])->middleware('throttle:30,1');
         Route::get('/appraisals/{snapshot}', [AppraisalReportController::class, 'showSnapshot'])->whereNumber('snapshot');
     });
-    Route::middleware('auth')->prefix('extra-work')->group(function () {
+    Route::middleware(['auth', RequireFeatureAccess::class.':extra_work'])->prefix('extra-work')->group(function () {
         Route::get('/workspace', [ExtraWorkController::class, 'workspace']);
         Route::post('/assignments', [ExtraWorkController::class, 'assign'])->middleware('throttle:30,1');
         Route::get('/assignments/{assignment}/history', [ExtraWorkController::class, 'history'])->whereNumber('assignment');
@@ -125,6 +131,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::put('/tasks/{task}/progress', [DeliveryController::class, 'progress'])->whereNumber('task')->middleware('throttle:30,1');
         Route::put('/tasks/{task}/tasks', [DeliveryController::class, 'breakdownTask'])->whereNumber('task')->middleware('throttle:30,1');
         Route::post('/tasks/{task}/submit', [DeliveryController::class, 'submit'])->whereNumber('task')->middleware('throttle:30,1');
+        Route::post('/tasks/{task}/supervisor-score', [DeliveryController::class, 'supervisorScore'])->whereNumber('task')->middleware('throttle:30,1');
         Route::post('/submissions/{submission}/review', [DeliveryController::class, 'review'])->whereNumber('submission')->middleware('throttle:30,1');
     });
     Route::middleware('auth')->prefix('hof')->group(function () {
@@ -157,14 +164,19 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/plans/{plan}/publish', [PerformancePlanController::class, 'publish'])->whereNumber('plan')->middleware('throttle:30,1');
         Route::post('/plans/{plan}/clone', [PerformancePlanController::class, 'clonePlan'])->whereNumber('plan')->middleware('throttle:30,1');
     });
-    Route::middleware(['auth', RequireSystemAdmin::class])->prefix('admin')->group(function () {
+    Route::middleware(['auth', RequireAdminAccess::class])->prefix('admin')->group(function () {
         Route::get('/workspace', [AdminController::class, 'workspace']);
+        Route::patch('/access-matrix/{user}', [AdminController::class, 'toggleAccessMatrix'])->whereNumber('user');
         Route::put('/departments/{department}/reporting', [AdminController::class, 'saveDepartmentReporting'])->whereNumber('department');
         Route::post('/users', [AdminController::class, 'saveUser']);
         Route::put('/users/{user}', [AdminController::class, 'saveUser']);
         Route::delete('/users/{user}', [AdminController::class, 'removeUser'])->whereNumber('user');
-        Route::post('/departments', [AdminController::class, 'saveDepartment']);
-        Route::put('/departments/{department}', [AdminController::class, 'saveDepartment']);
-        Route::delete('/departments/{department}', [AdminController::class, 'removeDepartment'])->whereNumber('department');
+        Route::post('/users/{user}/avatar', [ProfilePhotoController::class, 'uploadForUser'])->whereNumber('user')->middleware('throttle:30,1');
+        Route::delete('/users/{user}/avatar', [ProfilePhotoController::class, 'removeForUser'])->whereNumber('user')->middleware('throttle:30,1');
+        Route::middleware(RequireSystemAdmin::class)->group(function () {
+            Route::post('/departments', [AdminController::class, 'saveDepartment']);
+            Route::put('/departments/{department}', [AdminController::class, 'saveDepartment']);
+            Route::delete('/departments/{department}', [AdminController::class, 'removeDepartment'])->whereNumber('department');
+        });
     });
 });

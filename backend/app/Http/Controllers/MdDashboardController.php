@@ -20,7 +20,12 @@ class MdDashboardController extends Controller
             'year' => $year, 'as_of' => now()->toIso8601String(), 'activities' => $rows,
             'years' => DB::table('performance_plans')->whereNotNull('published_revision')->distinct()->orderByDesc('year')->pluck('year'),
             'departments' => DB::table('departments')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
-            'hofs' => DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')->join('departments as d', 'd.id', '=', 'm.department_id')->where('m.responsibility', 'hof')->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->select('u.id', 'u.name', 'u.designation', 'm.department_id')->orderBy('u.name')->get(),
+            'hofs' => DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')->join('departments as d', 'd.id', '=', 'm.department_id')->where('m.responsibility', 'hof')->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->select('u.id', 'u.name', 'u.designation', 'u.avatar_path', 'm.department_id')->orderBy('u.name')->get()->map(function ($row) {
+                $row->avatar_url = ProfilePhotoController::url((int) $row->id, $row->avatar_path);
+                unset($row->avatar_path);
+
+                return $row;
+            }),
         ]);
     }
 

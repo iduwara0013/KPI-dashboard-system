@@ -31,7 +31,13 @@ class HofWorkController extends Controller
             })->join('users as u', 'u.id', '=', 'r.user_id')
             ->where('r.manager_id', $owner)->whereIn('r.department_id', $departments)
             ->where('m.responsibility', 'manager')->where('u.is_active', true)->where('u.system_role', 'member')
-            ->orderBy('u.name')->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'r.department_id'])->toArray());
+            ->orderBy('u.name')->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'u.avatar_path', 'r.department_id'])
+            ->map(function ($row) {
+                $row->avatar_url = ProfilePhotoController::url((int) $row->id, $row->avatar_path);
+                unset($row->avatar_path);
+
+                return $row;
+            })->toArray());
     }
 
     public function recipientRole(int $owner, int $recipient, int $department): ?string
@@ -56,7 +62,13 @@ class HofWorkController extends Controller
         return WorkReadCache::remember('hof-employees:'.$owner.':'.implode(',', $departments), function () use ($owner, $departments): array {
             $members = DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
                 ->whereIn('m.department_id', $departments)->where('u.is_active', true)->where('u.system_role', 'member')
-                ->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'm.department_id', 'm.responsibility']);
+                ->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'u.avatar_path', 'm.department_id', 'm.responsibility'])
+                ->map(function ($row) {
+                    $row->avatar_url = ProfilePhotoController::url((int) $row->id, $row->avatar_path);
+                    unset($row->avatar_path);
+
+                    return $row;
+                });
             $edges = DB::table('reporting_relationships')->whereIn('department_id', $departments)->get();
             $result = [];
             foreach ($departments as $department) {
@@ -189,7 +201,13 @@ class HofWorkController extends Controller
 
         $members = DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
             ->whereIn('m.department_id', $departments)->where('u.is_active', true)->orderBy('u.name')
-            ->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'u.system_role', 'm.department_id', 'm.responsibility']);
+            ->get(['u.id', 'u.name', 'u.designation', 'u.employee_number', 'u.system_role', 'u.avatar_path', 'm.department_id', 'm.responsibility'])
+            ->map(function ($row) {
+                $row->avatar_url = ProfilePhotoController::url((int) $row->id, $row->avatar_path);
+                unset($row->avatar_path);
+
+                return $row;
+            });
         $relationships = DB::table('reporting_relationships')->whereIn('department_id', $departments)->get();
         $team = [];
         foreach ($departments as $department) {
@@ -282,6 +300,7 @@ class HofWorkController extends Controller
                         'name' => $m->name,
                         'employee_number' => $m->employee_number,
                         'designation' => $m->designation,
+                        'avatar_url' => $m->avatar_url ?? null,
                         'department_id' => $deptId,
                         'responsibility' => $m->responsibility,
                         'year' => $year,

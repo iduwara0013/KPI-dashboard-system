@@ -77,7 +77,7 @@ export default function MonthlyKpiWorkspace({ session, embedded = false, notific
   return <div className={`monthly-kpi ${embedded ? 'workspace-embedded' : ''}`}>
     {!embedded && <header className="monthly-kpi-header">
       <a className="brand" href="/" aria-label="CPSTL workspace"><Brand /></a>
-      <div><a className="btn btn-secondary" href="/"><ArrowLeft size={16} />Back to workspace</a><Avatar name={session.name} small /></div>
+      <div><a className="btn btn-secondary" href="/"><ArrowLeft size={16} />Back to workspace</a><Avatar name={session.name} src={session.avatar_url} small /></div>
     </header>}
     <Content>
       <div className="page-heading page-heading-compact">

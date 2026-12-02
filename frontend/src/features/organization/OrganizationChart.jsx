@@ -6,7 +6,7 @@ import './organization-chart.css';
 import { reportingLayout, reportingConnector, safePosition } from './reportingLayout.js';
 
 const same = (a, b) => String(a) === String(b);
-export const reportingRoles = { hof: 'Head of function', manager: 'Manager', employee: 'Employee' };
+export const reportingRoles = { hof: 'Head of function', manager: 'Manager / Deputy Manager / Supervisor', employee: 'Employee' };
 
 export default function OrganizationChart() {
   const [data, setData] = useState(null);
@@ -39,7 +39,7 @@ export default function OrganizationChart() {
           <span className="org-scope-stats"><span><Users size={15} /><strong>{people.length}</strong> people</span><span><Link2 size={15} /><strong>{links.length}</strong> reporting links</span></span>
         </div>
         <ReportingGraph key={department} people={people} links={links} selected={selected} onSelect={setSelected} />
-        {person && <div className="org-details"><Avatar name={person.name} /><div>
+        {person && <div className="org-details"><Avatar name={person.name} src={person.avatar_url} /><div>
           <span className="org-profile-label">SELECTED TEAM MEMBER</span><strong>{person.name}</strong><p>{person.designation} · {reportingRoles[person.responsibility]}</p>
           <small><UserCheck size={14} /> Reports to: {links.filter(link => same(link.user_id, person.id)).map(link => people.find(item => same(item.id, link.manager_id))?.name).filter(Boolean).join(', ') || 'No reporting manager configured'}</small>
         </div></div>}
@@ -227,7 +227,7 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
               style={{ left: positions[id].x, top: positions[id].y }}>
               {editableLayout && <button type="button" className="org-drag-handle" aria-label={`Move ${person.name}`} title="Drag to arrange. Arrow keys move; Shift + arrow moves further." onPointerDown={event => startDrag(event, id)} onPointerMove={movePoint} onPointerUp={finishDrag} onPointerCancel={event => finishDrag(event, true)} onLostPointerCapture={event => finishDrag(event, true)} onKeyDown={event => moveWithKeyboard(event, id)}><GripVertical size={18} /></button>}
               <button className="org-person" title={`${person.name} — ${person.responsibility_title || person.designation || reportingRoles[person.responsibility]}`} aria-pressed={same(person.id, selected)} onClick={() => onSelect(person.id)}>
-                <Avatar name={person.name} small /><span>
+                <Avatar name={person.name} src={person.avatar_url} small /><span>
                   <small>{reportingRoles[person.responsibility]}{person.is_active === false && ' · Inactive'}{showUnassigned && person.responsibility !== 'hof' && !links.some(link => same(link.user_id, id)) && ' · Unassigned'}</small>
                   <strong>{person.name}</strong><em>{person.responsibility_title || person.designation || 'Designation not set'}</em>
                 </span>

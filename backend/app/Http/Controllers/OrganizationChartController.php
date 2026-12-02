@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\RequireAdminAccess;
 use App\Http\Middleware\RequirePlanningAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,13 +14,19 @@ class OrganizationChartController extends Controller
     {
         $user = $request->user();
         abort_unless($user?->is_active, 403);
-        $members = DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')->join('departments as d', 'd.id', '=', 'm.department_id')->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->get(['u.id', 'u.name', 'u.designation', 'm.department_id', 'm.responsibility']);
+        $members = DB::table('department_memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')->join('departments as d', 'd.id', '=', 'm.department_id')->where('u.is_active', true)->where('u.system_role', 'member')->where('d.is_active', true)->get(['u.id', 'u.name', 'u.designation', 'u.avatar_path', 'm.department_id', 'm.responsibility'])->map(function ($row) {
+            $row->avatar_url = ProfilePhotoController::url((int) $row->id, $row->avatar_path);
+            unset($row->avatar_path);
+
+            return $row;
+        });
         $links = DB::table('reporting_relationships')->get(['department_id', 'manager_id', 'user_id']);
-        $all = in_array($user->system_role, ['super_admin', 'md', 'plan_editor'], true);
+        $scopedLeader = RequirePlanningAccess::canEdit($user) || RequireAdminAccess::isDeptAdmin($user);
+        $all = in_array($user->system_role, ['super_admin', 'md'], true) || $scopedLeader;
         $nodes = collect();
         $edges = collect();
         foreach ($members->groupBy('department_id') as $department => $group) {
-            if ($user->system_role === 'plan_editor' && ! RequirePlanningAccess::departmentIds($user)->contains((int) $department)) {
+            if ($scopedLeader && ! in_array($user->system_role, ['super_admin', 'md'], true) && ! RequirePlanningAccess::departmentIds($user)->contains((int) $department)) {
                 continue;
             }
             if (! $all && ! $group->contains('id', $user->id)) {

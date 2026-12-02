@@ -237,6 +237,7 @@ class ScorecardController extends Controller
         }
         $primaryMembership = $memberships->first(fn ($m) => in_array((int) $m->department_id, $activeDepartmentIds, true)) ?? $memberships->first();
         $signatories = $this->buildSignatories($person, $primaryMembership, $activeDepartmentIds);
+        [$extraWork, $extraWorkSummary] = $this->collectExtraWork($owner, $year);
 
         return response()->json([
             'year' => $year,
@@ -268,8 +269,126 @@ class ScorecardController extends Controller
                 'timeliness' => $liveScore['timeliness'] ?? null,
             ],
             'rows' => $rows,
+            'extra_work' => $extraWork,
+            'extra_work_summary' => $extraWorkSummary,
             'signatories' => $signatories,
         ]);
+    }
+
+    /** @return array{0: list<array<string, mixed>>, 1: array<string, mixed>} */
+    private function collectExtraWork(int $owner, int $year): array
+    {
+        $directAssignments = DB::table('extra_work_assignments as e')
+            ->join('users as u', 'u.id', '=', 'e.owner_id')
+            ->join('departments as d', 'd.id', '=', 'e.department_id')
+            ->where('e.assignee_id', $owner)
+            ->where('e.year', $year)
+            ->orderBy('e.due_date')
+            ->orderBy('e.id')
+            ->get([
+                'e.id', 'e.title', 'e.instructions', 'e.priority', 'e.weight',
+                'e.due_date', 'e.reported_progress', 'e.confirmed_progress',
+                'u.name as assigned_by_name', 'u.employee_number as assigned_by_epf',
+                'd.name as department_name',
+            ]);
+
+        $directIds = $directAssignments->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $directTasksByAsgn = $directIds !== []
+            ? DB::table('extra_work_tasks')->whereIn('assignment_id', $directIds)->where('is_active', true)->get()->groupBy('assignment_id')
+            : collect();
+
+        $delegatedTasks = DB::table('extra_work_tasks as t')
+            ->join('extra_work_assignments as e', 'e.id', '=', 't.assignment_id')
+            ->join('users as m', 'm.id', '=', 't.manager_id')
+            ->join('departments as d', 'd.id', '=', 'e.department_id')
+            ->where('t.assignee_id', $owner)
+            ->where('t.is_active', true)
+            ->where('e.year', $year)
+            ->where('e.assignee_id', '!=', $owner)
+            ->orderBy('t.due_date')
+            ->orderBy('t.id')
+            ->get([
+                't.id as task_id', 't.assignment_id', 't.title', 't.instructions', 't.weight as task_weight',
+                't.due_date', 't.status', 't.reported_progress', 't.confirmed_progress',
+                'e.title as parent_title', 'e.weight as assignment_weight', 'e.priority',
+                'm.name as assigned_by_name', 'm.employee_number as assigned_by_epf',
+                'd.name as department_name',
+            ]);
+
+        $items = [];
+        $ref = 1;
+
+        foreach ($directAssignments as $assignment) {
+            $tasks = $directTasksByAsgn->get($assignment->id) ?? collect();
+            $confirmed = round((float) $assignment->confirmed_progress, 2);
+            $reported = round((float) $assignment->reported_progress, 2);
+            $weight = round((float) $assignment->weight, 2);
+
+            if ($confirmed >= 100.0) {
+                $status = 'approved';
+            } elseif ($tasks->contains('status', 'submitted')) {
+                $status = 'submitted';
+            } elseif ($tasks->contains('status', 'needs_changes')) {
+                $status = 'needs_changes';
+            } elseif ($reported > 0 || $confirmed > 0 || $tasks->contains('status', 'in_progress')) {
+                $status = 'in_progress';
+            } else {
+                $status = 'assigned';
+            }
+
+            $items[] = [
+                'ref' => 'EW-'.$ref++,
+                'id' => 'extra-'.$assignment->id,
+                'title' => $assignment->title,
+                'instructions' => $assignment->instructions,
+                'priority' => $assignment->priority,
+                'assigned_by_name' => $assignment->assigned_by_name,
+                'assigned_by_epf' => $assignment->assigned_by_epf,
+                'department_name' => $assignment->department_name,
+                'due_date' => $assignment->due_date,
+                'weight' => $weight,
+                'confirmed_progress' => $confirmed,
+                'reported_progress' => $reported,
+                'earned_bonus' => round(($weight * $confirmed) / 100, 2),
+                'status' => $status,
+            ];
+        }
+
+        foreach ($delegatedTasks as $task) {
+            $confirmed = round((float) $task->confirmed_progress, 2);
+            $reported = round((float) $task->reported_progress, 2);
+            $weight = round((float) $task->assignment_weight * (float) $task->task_weight, 2);
+
+            $items[] = [
+                'ref' => 'EW-'.$ref++,
+                'id' => 'extra-task-'.$task->task_id,
+                'title' => $task->title,
+                'instructions' => $task->instructions ?: ('From: '.$task->parent_title),
+                'priority' => $task->priority,
+                'assigned_by_name' => $task->assigned_by_name,
+                'assigned_by_epf' => $task->assigned_by_epf,
+                'department_name' => $task->department_name,
+                'due_date' => $task->due_date,
+                'weight' => $weight,
+                'confirmed_progress' => $confirmed,
+                'reported_progress' => $reported,
+                'earned_bonus' => round(($weight * $confirmed) / 100, 2),
+                'status' => $confirmed >= 100.0 ? 'approved' : ($task->status ?: 'assigned'),
+            ];
+        }
+
+        $totalWeight = round(array_sum(array_column($items, 'weight')), 2);
+        $earnedBonus = round(array_sum(array_column($items, 'earned_bonus')), 2);
+        $weightedSum = array_sum(array_map(fn ($item) => $item['weight'] * $item['confirmed_progress'], $items));
+        $weightedCompletion = $totalWeight > 0 ? round($weightedSum / $totalWeight, 2) : 0.0;
+
+        return [$items, [
+            'total_items' => count($items),
+            'approved_items' => count(array_filter($items, fn ($item) => $item['confirmed_progress'] >= 100.0)),
+            'total_weight' => $totalWeight,
+            'earned_bonus' => $earnedBonus,
+            'weighted_completion_pct' => $weightedCompletion,
+        ]];
     }
 
     private function authorize(Request $request, int $owner): void
@@ -283,7 +402,7 @@ class ScorecardController extends Controller
         if (in_array($actor->system_role, ['super_admin', 'md'], true)) {
             return;
         }
-        if ($actor->system_role === 'plan_editor') {
+        if (RequirePlanningAccess::canEdit($actor)) {
             $editorDepts = RequirePlanningAccess::departmentIds($actor);
             $allowed = DB::table('department_memberships')
                 ->where('user_id', $owner)

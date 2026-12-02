@@ -92,3 +92,35 @@ test('HOF reviews keep the HOF workspace while manager reviews keep delivery nav
   assert.deepEqual(resolveWorkspace('/delivery/reviews', { system_role: 'member', workspaces: ['manager'] }), { workspace: 'delivery', page: 'reviews' });
   assert.deepEqual(resolveWorkspace('/hof/reviews', employee), { error: 'forbidden' });
 });
+
+test('department admin accesses scoped admin pages including access matrix and is blocked from departments', () => {
+  const deptAdmin = { system_role: 'dept_admin' };
+  assert.deepEqual(resolveWorkspace('/', deptAdmin), { workspace: 'admin', page: 'overview' });
+  for (const page of ['overview', 'people', 'reporting', 'access', 'activity']) {
+    assert.deepEqual(resolveWorkspace(`/admin/${page}`, deptAdmin), { workspace: 'admin', page });
+  }
+  assert.deepEqual(resolveWorkspace('/admin/departments', deptAdmin), { error: 'forbidden' });
+});
+
+test('access matrix grants unlock multi-role workspaces and toggle individual features', () => {
+  const hybridEmployee = {
+    system_role: 'member',
+    workspaces: ['employee'],
+    access: {
+      plan_editor: true,
+      dept_admin: true,
+      tv_display: true,
+      extra_work: false,
+      incidents: false,
+      documents: true,
+      monthly_kpi: true,
+    },
+  };
+  assert.deepEqual(resolveWorkspace('/planning/plans', hybridEmployee), { workspace: 'planning', page: 'plans' });
+  assert.deepEqual(resolveWorkspace('/admin/access', hybridEmployee), { workspace: 'admin', page: 'access' });
+  assert.deepEqual(resolveWorkspace('/admin/departments', hybridEmployee), { error: 'forbidden' });
+  assert.deepEqual(resolveWorkspace('/display', hybridEmployee), { workspace: 'display' });
+  assert.deepEqual(resolveWorkspace('/delivery/extra', hybridEmployee), { error: 'forbidden' });
+  assert.deepEqual(resolveWorkspace('/delivery/incidents', hybridEmployee), { error: 'forbidden' });
+  assert.deepEqual(resolveWorkspace('/delivery/documents', hybridEmployee), { workspace: 'delivery', page: 'documents' });
+});

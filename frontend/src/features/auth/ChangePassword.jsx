@@ -4,8 +4,9 @@ import { ErrorBox, Field } from '../../components/ui.jsx';
 import { request } from '../../services/api.js';
 import './change-password.css';
 
-export default function ChangePassword({ session, onSession, onLogout }) {
-  const [current, setCurrent] = useState(''), [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState('');
+export default function ChangePassword({ session, initialPassword = '', onSession, onLogout }) {
+  const [current, setCurrent] = useState(() => initialPassword || session.employee_number || '');
+  const [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(null);
   async function submit(event) {
     event.preventDefault(); setError(null);
@@ -27,7 +28,7 @@ export default function ChangePassword({ session, onSession, onLogout }) {
     <div className="password-change-account"><ShieldCheck size={18} /><span>EPF number <strong>{session.employee_number}</strong></span></div>
     <ErrorBox error={error} />
     <form onSubmit={submit}>
-      <Field label="Current password" required hint="For your first login, use your EPF number."><input type="password" autoComplete="current-password" maxLength={128} required disabled={busy} value={current} onChange={event => setCurrent(event.target.value)} /></Field>
+      <Field label="Current password" required hint="Auto-filled from your sign-in (your EPF number on first login)."><input type="password" autoComplete="current-password" maxLength={128} required disabled={busy} value={current} onChange={event => setCurrent(event.target.value)} /></Field>
       <Field label="New password" required hint="At least 6 characters. Choose a password different from your EPF number."><input type="password" autoComplete="new-password" minLength={6} maxLength={128} required disabled={busy} value={password} onChange={event => setPassword(event.target.value)} /></Field>
       <Field label="Confirm new password" required><input type="password" autoComplete="new-password" minLength={6} maxLength={128} required disabled={busy} value={confirmation} onChange={event => setConfirmation(event.target.value)} /></Field>
       <button className="btn btn-primary" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <ShieldCheck size={17} />}Save password & continue</button>

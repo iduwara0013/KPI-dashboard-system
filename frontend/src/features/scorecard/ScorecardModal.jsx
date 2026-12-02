@@ -8,6 +8,7 @@ import {
   computeRowSpans,
   fmtPct,
   frequencyCode,
+  statusLabel,
 } from './scorecardFormat.js';
 import './scorecard.css';
 
@@ -60,6 +61,8 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
   }
 
   const rows = data?.rows || [];
+  const extraWork = data?.extra_work || [];
+  const extraSummary = data?.extra_work_summary || null;
   const { bscSpans, kpaSpans } = computeRowSpans(rows);
 
   return <Modal
@@ -113,9 +116,9 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
             </div>
           </div>
 
-          {!rows.length ? (
+          {!rows.length && !extraWork.length ? (
             <Empty icon={FileDown} title={`No assigned KPIs or tasks in ${data.year}`} text="Published plans, delegated KPIs, assigned activities and employee tasks for this year appear here automatically." />
-          ) : (
+          ) : rows.length > 0 && (
             <div className="table-scroll sc-table-wrap">
               <table className="sc-table">
                 <thead>
@@ -130,6 +133,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                     <th>Freq</th>
                     <th>KPI Measures</th>
                     <th>Achieved %</th>
+                    <th>Self Evaluation</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -156,6 +160,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                       <td className="sc-center">{frequencyCode(row.frequency)}</td>
                       <td className="sc-center sc-achieved"><strong>{fmtPct(row.kpi_weight_pct)}</strong></td>
                       <td className="sc-center sc-achieved"><strong>{fmtPct(row.confirmed_progress)}</strong><small>Earned {fmtPct(row.achieved_contribution_pct)}</small></td>
+                      <td className="sc-center" style={{ minWidth: 68, background: '#fff' }}>&nbsp;</td>
                     </tr>;
                   })}
                 </tbody>
@@ -166,9 +171,75 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                     </td>
                     <td className="sc-center">{fmtPct(data.summary.total_weight_pct)}</td>
                     <td className="sc-center">{fmtPct(data.summary.overall_confirmed_pct)}</td>
+                    <td className="sc-center" style={{ background: '#fff' }}>&nbsp;</td>
                   </tr>
                 </tfoot>
               </table>
+            </div>
+          )}
+
+          {extraWork.length > 0 && (
+            <div className="sc-extra-section">
+              <div className="sc-extra-header">
+                <strong>Additional / Extra Work (Bonus Marks)</strong>
+                <span>Separate from 100% Planned KPI Total</span>
+              </div>
+              <div className="table-scroll sc-table-wrap sc-extra-table-wrap">
+                <table className="sc-table">
+                  <thead>
+                    <tr>
+                      <th>Ref</th>
+                      <th>Additional / Extra Work Title</th>
+                      <th>Assigned By</th>
+                      <th>Weight / Bonus</th>
+                      <th>Completed %</th>
+                      <th>Status</th>
+                      <th>Self Evaluation</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {extraWork.map(item => (
+                      <tr key={item.id}>
+                        <td className="sc-center"><strong>{item.ref}</strong></td>
+                        <td className="sc-kpi">
+                          <strong>{item.title}</strong>
+                          {item.instructions && <small>{item.instructions}</small>}
+                          {item.due_date && <small>Due: {item.due_date}</small>}
+                        </td>
+                        <td className="sc-doc">
+                          <strong>{item.assigned_by_name || '—'}</strong>
+                          {item.assigned_by_epf && <div><small>EPF {item.assigned_by_epf}</small></div>}
+                        </td>
+                        <td className="sc-center sc-achieved"><strong>{fmtPct(item.weight)}</strong></td>
+                        <td className="sc-center sc-achieved">
+                          <strong>{fmtPct(item.confirmed_progress)}</strong>
+                          <small>Bonus +{fmtPct(item.earned_bonus)}</small>
+                        </td>
+                        <td className="sc-center">
+                          <span className={`sc-chip ${item.confirmed_progress >= 100 ? 'sc-chip-ok' : item.confirmed_progress > 0 ? 'sc-chip-mid' : 'sc-chip-muted'}`}>
+                            {statusLabel(item.status)}
+                          </span>
+                        </td>
+                        <td className="sc-center" style={{ minWidth: 68, background: '#fff' }}>&nbsp;</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="sc-total-row sc-extra-total-row">
+                      <td colSpan={3}>
+                        EXTRA WORK BONUS: {extraSummary?.total_items ?? extraWork.length} Additional Assignments ({extraSummary?.approved_items ?? 0} Approved) · Does not affect 100% Planned KPI Total
+                      </td>
+                      <td className="sc-center">{fmtPct(extraSummary?.total_weight ?? 0)}</td>
+                      <td className="sc-center">
+                        <strong>{fmtPct(extraSummary?.weighted_completion_pct ?? 0)}</strong>
+                        <small style={{ color: '#cbd5e1', display: 'block', fontWeight: 400 }}>Bonus +{fmtPct(extraSummary?.earned_bonus ?? 0)}</small>
+                      </td>
+                      <td className="sc-center">Bonus</td>
+                      <td className="sc-center" style={{ background: '#fff' }}>&nbsp;</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             </div>
           )}
 

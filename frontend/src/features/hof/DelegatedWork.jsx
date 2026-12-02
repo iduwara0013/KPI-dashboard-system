@@ -16,7 +16,7 @@ function PersonWork({ group, departmentOf, onAssign, initiallyOpen }) {
   const kpis = new Set(group.rows.map(row => `${row.plan_id}:${row.kpi_code}`)).size;
   return <details className="hof-person-work" open={open} onToggle={event => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
     <summary>
-      <div className="hof-assignee-identity"><Avatar name={group.person?.name || 'Previous owner'} /><div><small>ASSIGNED TO</small><h2>{group.person?.name || 'Previous owner'}</h2><p>{group.person?.employee_number ? `EPF ${group.person.employee_number}` : `Account ${group.id}`}{group.person?.designation ? ` · ${group.person.designation}` : ''}</p></div></div>
+      <div className="hof-assignee-identity"><Avatar name={group.person?.name || 'Previous owner'} src={group.person?.avatar_url} /><div><small>ASSIGNED TO</small><h2>{group.person?.name || 'Previous owner'}</h2><p>{group.person?.employee_number ? `EPF ${group.person.employee_number}` : `Account ${group.id}`}{group.person?.designation ? ` · ${group.person.designation}` : ''}</p></div></div>
       <div className="hof-assignee-counts"><strong>{group.rows.length}<span> {group.rows.length === 1 ? 'activity' : 'activities'}</span></strong><small>{kpis} {kpis === 1 ? 'KPI' : 'KPIs'} · {fullyApproved} fully approved</small><small>{percent(share)} of your plan</small>{review > 0 && <Badge tone="draft">{review} need review</Badge>}</div>
       <div className="hof-assignee-progress"><strong>{Number(completion.toFixed(2))}%</strong><small>Approved work</small><span className="hof-assignee-track"><span style={{ width: `${Math.min(100, Math.max(0, completion))}%` }} /></span></div>
       <ChevronRight className="hof-assignee-chevron" size={20} />
