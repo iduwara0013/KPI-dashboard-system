@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarDays,
   CheckCircle2,
   Download,
   FileArchive,
   FileSpreadsheet,
   FileText,
+  FolderCheck,
   FolderDown,
   FolderOpen,
   LoaderCircle,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -15,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { request } from '../../services/api.js';
-import { Badge, Empty, ErrorBox } from '../../components/ui.jsx';
+import { Avatar, Badge, Empty, ErrorBox } from '../../components/ui.jsx';
 import { bscStyle } from '../scorecard/scorecardFormat.js';
 import SourceDocumentUploadModal from './SourceDocumentUploadModal.jsx';
 import './documents.css';
@@ -33,10 +36,11 @@ function formatDate(iso) {
   return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export default function EvaluationDocumentsWorkspace({ session, embedded = true }) {
+export default function EvaluationDocumentsWorkspace({ session }) {
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [departmentId, setDepartmentId] = useState('');
   const [query, setQuery] = useState('');
+  const [folderFilter, setFolderFilter] = useState('all');
   const [data, setData] = useState(null);
   const [selectedPersonId, setSelectedPersonId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -132,7 +136,7 @@ export default function EvaluationDocumentsWorkspace({ session, embedded = true 
   const normalizedQuery = query.trim().toLowerCase();
 
   const filteredPeople = useMemo(() => {
-    const list = data?.people || [];
+    const list = (data?.people || []).filter(p => folderFilter === 'all' || p.document_count > 0);
     if (!normalizedQuery) return list;
     const docs = data?.documents || [];
     const matchingOwnerIds = new Set(
@@ -143,7 +147,7 @@ export default function EvaluationDocumentsWorkspace({ session, embedded = true 
     );
     return list.filter(p => [p.name, p.employee_number, p.designation, p.department_name]
       .some(v => String(v || '').toLowerCase().includes(normalizedQuery)) || matchingOwnerIds.has(String(p.id)));
-  }, [data, normalizedQuery]);
+  }, [data, normalizedQuery, folderFilter]);
 
   const selectedPerson = useMemo(
     () => (data?.people || []).find(p => String(p.id) === String(selectedPersonId)) || filteredPeople[0] || null,
@@ -179,64 +183,84 @@ export default function EvaluationDocumentsWorkspace({ session, embedded = true 
     }));
   }, [selectedDocs]);
 
+  const totalPeople = data?.people?.length || 0;
+  const peopleWithDocs = (data?.people || []).filter(p => p.document_count > 0).length;
   const totalDocs = data?.documents?.length || 0;
-  const hasTeam = (data?.people?.length || 0) > 1;
+  const hasTeam = totalPeople > 1;
   const years = data?.years?.length ? data.years : [Number(year)];
 
   return <section className="eval-docs-shell">
-    <div className={`page-heading page-heading-compact ${embedded ? '' : ''}`}>
-      <div>
-        <h1>Evaluation Source Documents</h1>
-        <p style={{ margin: '4px 0 0', fontSize: '0.86rem', color: 'var(--muted)' }}>
-          Upload Source Documents for Evaluation and download structured folders (<code>EPF_Name / Balance_Scorecard / KPA / file</code>) across your reporting hierarchy.
-        </p>
-      </div>
-      <div className="heading-actions">
-        {data?.can_upload && (data.my_activities?.length || 0) > 0 && (
-          <button type="button" className="btn btn-primary" onClick={() => setUploadOpen(true)}>
-            <Upload size={16} /> Upload source document
-          </button>
-        )}
-        {hasTeam && (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={totalDocs === 0 || zipBusy !== ''}
-            onClick={() => downloadZip(
-              `/api/evaluation-documents/export/team/${year}${departmentId ? `?department_id=${departmentId}` : ''}`,
-              `Team_${year}_Evaluation_Documents.zip`,
-              'team',
-            )}
-          >
-            {zipBusy === 'team' ? <LoaderCircle size={16} className="spin" /> : <FileArchive size={16} />}
-            Download all team folders (.zip)
-          </button>
-        )}
-      </div>
-    </div>
+    <section className="edocs-hero" aria-label="Evaluation source documents overview">
+      <div className="edocs-hero-top">
+        <div className="edocs-hero-copy">
+          <div className="edocs-eyebrow-row">
+            <span className="bento-hero-eyebrow"><span className="bento-hero-dot" />CPSTL · Evaluation Document Vault</span>
+            <span className="edocs-chip"><CalendarDays size={12} />{year}</span>
+          </div>
+          <h1>Evaluation Source Documents</h1>
+          <p className="edocs-hero-sub">
+            Upload Source Documents for Evaluation and download structured archives (<code>EPF_Name / Balance_Scorecard / KPA / file</code>) across your reporting hierarchy.
+          </p>
+        </div>
 
-    <div className="eval-docs-toolbar">
-      <Search size={16} style={{ color: 'var(--muted)' }} />
-      <input
-        className="eval-docs-search"
-        aria-label="Search people, KPAs or documents"
-        placeholder="Search by EPF, name, Balance Scorecard, KPA, or file name…"
-        value={query}
-        onChange={e => setQuery(e.target.value)}
-      />
-      <select aria-label="Performance year" value={year} onChange={e => setYear(e.target.value)}>
-        {years.map(y => <option key={y} value={y}>{y}</option>)}
-      </select>
-      {(data?.departments?.length || 0) > 1 && (
-        <select aria-label="Filter by department" value={departmentId} onChange={e => setDepartmentId(e.target.value)}>
-          <option value="">All authorized departments</option>
-          {data.departments.map(dept => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
-        </select>
-      )}
-      <button type="button" className="btn btn-secondary" disabled={loading} onClick={() => load(year, departmentId)}>
-        Refresh
-      </button>
-    </div>
+        <div className="edocs-hero-actions">
+          <select className="edocs-hero-select" aria-label="Performance year" value={year} onChange={e => setYear(e.target.value)}>
+            {years.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+          {(data?.departments?.length || 0) > 1 && (
+            <select className="edocs-hero-select" aria-label="Filter by department" value={departmentId} onChange={e => setDepartmentId(e.target.value)}>
+              <option value="">All authorized departments</option>
+              {data.departments.map(dept => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
+            </select>
+          )}
+          <button type="button" className="edocs-hero-btn" disabled={loading} onClick={() => load(year, departmentId)}>
+            <RefreshCw size={14} /> Refresh
+          </button>
+          {hasTeam && (
+            <button
+              type="button"
+              className="edocs-hero-btn"
+              disabled={totalDocs === 0 || zipBusy !== ''}
+              onClick={() => downloadZip(
+                `/api/evaluation-documents/export/team/${year}${departmentId ? `?department_id=${departmentId}` : ''}`,
+                `Team_${year}_Evaluation_Documents.zip`,
+                'team',
+              )}
+            >
+              {zipBusy === 'team' ? <LoaderCircle size={14} className="spin" /> : <FileArchive size={14} />}
+              Download all (.zip)
+            </button>
+          )}
+          {data?.can_upload && (data.my_activities?.length || 0) > 0 && (
+            <button type="button" className="edocs-hero-btn is-primary" onClick={() => setUploadOpen(true)}>
+              <Upload size={14} /> Upload source document
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="edocs-metrics">
+        <div className="edocs-metric">
+          <div className="edocs-metric-head"><span>People &amp; folders</span><Users size={14} /></div>
+          <div className="edocs-metric-val"><strong>{totalPeople}</strong><small>in scope</small></div>
+        </div>
+        <div className="edocs-metric">
+          <div className="edocs-metric-head"><span>Total files</span><FileText size={14} /></div>
+          <div className="edocs-metric-val"><strong>{totalDocs}</strong><small>{year} archive</small></div>
+        </div>
+        <div className="edocs-metric">
+          <div className="edocs-metric-head"><span>Folders with files</span><FolderCheck size={14} /></div>
+          <div className="edocs-metric-val"><strong>{peopleWithDocs}</strong><small>of {totalPeople} staff</small></div>
+        </div>
+        <div className="edocs-metric">
+          <div className="edocs-metric-head"><span>Selected folder</span><FolderOpen size={14} /></div>
+          <div className="edocs-metric-val">
+            <strong className="is-name" title={selectedPerson?.name}>{selectedPerson?.name || 'None'}</strong>
+            <small>{selectedPerson ? `${selectedPerson.document_count} file${selectedPerson.document_count === 1 ? '' : 's'}` : '—'}</small>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <ErrorBox error={error} />
 
@@ -246,16 +270,44 @@ export default function EvaluationDocumentsWorkspace({ session, embedded = true 
       <div className="eval-docs-grid">
         <aside className="eval-docs-people" aria-label="People in your reporting hierarchy">
           <div className="eval-docs-people-header">
-            <h2><Users size={16} /> People &amp; folders</h2>
-            <Badge>{filteredPeople.length}</Badge>
+            <div className="eval-docs-people-top">
+              <h2><Users size={15} /> People &amp; folders <Badge>{filteredPeople.length}</Badge></h2>
+              <div className="edocs-mini-tabs" role="tablist" aria-label="Filter folders">
+                <button type="button" role="tab" aria-selected={folderFilter === 'all'} className={`edocs-mini-tab ${folderFilter === 'all' ? 'is-active' : ''}`} onClick={() => setFolderFilter('all')}>All</button>
+                <button type="button" role="tab" aria-selected={folderFilter === 'with_files'} className={`edocs-mini-tab ${folderFilter === 'with_files' ? 'is-active' : ''}`} onClick={() => setFolderFilter('with_files')}>With files ({peopleWithDocs})</button>
+              </div>
+            </div>
+            <label className="edocs-sidebar-search">
+              <Search size={14} />
+              <input
+                aria-label="Search people, KPAs or documents"
+                placeholder="Search EPF, name, KPA or file…"
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+              />
+              {query && (
+                <button type="button" className="icon-button" aria-label="Clear search" onClick={() => setQuery('')} style={{ padding: 2 }}>
+                  <X size={13} />
+                </button>
+              )}
+            </label>
           </div>
           {filteredPeople.length === 0 ? (
             <div style={{ padding: 16 }}>
-              <Empty icon={Users} title="No matching people" text="Adjust your search or department filter." />
+              <Empty
+                icon={Users}
+                title="No matching folders"
+                text="Adjust your search or switch back to All folders."
+                action={(query || folderFilter !== 'all') ? (
+                  <button type="button" className="btn btn-secondary btn-small" onClick={() => { setQuery(''); setFolderFilter('all'); }}>
+                    Show all folders
+                  </button>
+                ) : null}
+              />
             </div>
           ) : (
             <div className="eval-docs-people-list">
-              {filteredPeople.map(person => {
+              {filteredPeople.map((person, idx) => {
                 const isSelected = selectedPerson && String(selectedPerson.id) === String(person.id);
                 const busyKey = `person:${person.id}`;
                 return (
@@ -265,15 +317,18 @@ export default function EvaluationDocumentsWorkspace({ session, embedded = true 
                       className="eval-docs-person-btn"
                       onClick={() => setSelectedPersonId(person.id)}
                     >
-                      <strong>{person.name}</strong>
-                      <small>EPF {person.employee_number || '—'} · {person.designation || person.department_name}</small>
-                      <div className="eval-docs-person-tags">
-                        <span className={`eval-docs-rel-pill ${person.relationship === 'self' ? 'is-self' : ''}`}>
-                          {person.relationship === 'self' ? 'My folder' : person.relationship === 'direct_report' ? 'Direct report' : 'Team member'}
-                        </span>
-                        <span className={`eval-docs-count-pill ${person.document_count > 0 ? 'has-docs' : ''}`}>
-                          {person.document_count} file{person.document_count === 1 ? '' : 's'}
-                        </span>
+                      <Avatar name={person.name} src={person.avatar_url} index={idx} small />
+                      <div className="eval-docs-person-copy">
+                        <strong>{person.name}</strong>
+                        <small>EPF {person.employee_number || '—'} · {person.designation || person.department_name}</small>
+                        <div className="eval-docs-person-tags">
+                          <span className={`eval-docs-rel-pill ${person.relationship === 'self' ? 'is-self' : ''}`}>
+                            {person.relationship === 'self' ? 'My folder' : person.relationship === 'direct_report' ? 'Direct report' : 'Team member'}
+                          </span>
+                          <span className={`eval-docs-count-pill ${person.document_count > 0 ? 'has-docs' : ''}`}>
+                            {person.document_count} file{person.document_count === 1 ? '' : 's'}
+                          </span>
+                        </div>
                       </div>
                     </button>
                     <button
@@ -305,14 +360,17 @@ export default function EvaluationDocumentsWorkspace({ session, embedded = true 
           ) : (
             <>
               <header className="eval-docs-person-card">
-                <div>
-                  <h2>{selectedPerson.name}</h2>
-                  <p>
-                    EPF {selectedPerson.employee_number || '—'} · {selectedPerson.designation || 'Staff Member'} · {selectedPerson.department_name}
-                  </p>
-                  <div className="eval-docs-folder-preview">
-                    <FolderOpen size={14} />
-                    <span>{selectedPerson.folder_name} / Balance_Scorecard / KPA / file</span>
+                <div className="edocs-selected-id">
+                  <Avatar name={selectedPerson.name} src={selectedPerson.avatar_url} />
+                  <div>
+                    <h2>{selectedPerson.name}</h2>
+                    <p>
+                      EPF {selectedPerson.employee_number || '—'} · {selectedPerson.designation || 'Staff Member'} · {selectedPerson.department_name}
+                    </p>
+                    <div className="eval-docs-folder-preview">
+                      <FolderOpen size={13} />
+                      <span>{selectedPerson.folder_name} / Balance_Scorecard / KPA / file</span>
+                    </div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -338,11 +396,16 @@ export default function EvaluationDocumentsWorkspace({ session, embedded = true 
               </header>
 
               {groupedByBsc.length === 0 ? (
-                <section className="panel">
+                <section className="panel" style={{ borderRadius: 16 }}>
                   <Empty
                     icon={FileText}
                     title={`No evaluation documents for ${selectedPerson.name} (${year})`}
                     text="Source documents uploaded on activities (Operational or Delivery) and proof files attached to task submissions will appear here automatically, grouped by Balance Scorecard and KPA."
+                    action={selectedPerson.relationship === 'self' && data.can_upload && (data.my_activities?.length || 0) > 0 ? (
+                      <button type="button" className="btn btn-primary" onClick={() => setUploadOpen(true)}>
+                        <Upload size={15} /> Upload first source document
+                      </button>
+                    ) : null}
                   />
                 </section>
               ) : (

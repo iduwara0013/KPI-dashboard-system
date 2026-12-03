@@ -14,6 +14,15 @@ function perspectiveTone(category) {
   return 'default';
 }
 
+function scoreBand(score) {
+  if (score === null || score === undefined) return '';
+  const n = Number(score);
+  if (n >= 80) return 'score-emerald';
+  if (n >= 50) return 'score-blue';
+  if (n >= 25) return 'score-amber';
+  return 'score-crimson';
+}
+
 function PersonWork({ group, liveScore, person, department, initiallyOpen, onHistory, onScorecard, onReview, onSetScore, onDeduct, onSourceDocs }) {
   const [open, setOpen] = useState(initiallyOpen);
   const [perspective, setPerspective] = useState('all');
@@ -70,8 +79,11 @@ function PersonWork({ group, liveScore, person, department, initiallyOpen, onHis
     });
   }
 
+  const band = scoreBand(liveScore);
+  const clampedScore = liveScore !== null && liveScore !== undefined ? Math.min(100, Math.max(0, Number(liveScore))) : null;
+
   return (
-    <details className="team-person-work" open={open} onToggle={event => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
+    <details className={`team-person-work ${band}`} open={open} onToggle={event => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
       <summary>
         <Avatar name={person(group.id)} src={group.record?.avatar_url} />
         <div className="team-person-name">
@@ -82,10 +94,15 @@ function PersonWork({ group, liveScore, person, department, initiallyOpen, onHis
           </small>
         </div>
         <div className="team-person-summary-metrics">
-          {liveScore !== null && liveScore !== undefined && (
-            <div className="team-person-score-pill">
-              <small>Live score</small>
-              <strong>{Number(liveScore).toFixed(2)}%</strong>
+          {clampedScore !== null && (
+            <div className="team-person-score-box">
+              <div className="team-person-score-head">
+                <small>Live score</small>
+                <strong>{clampedScore.toFixed(2)}%</strong>
+              </div>
+              <div className="team-person-score-track">
+                <i style={{ width: `${clampedScore}%` }} />
+              </div>
             </div>
           )}
           <div className="team-person-count">
@@ -215,6 +232,7 @@ function PersonWork({ group, liveScore, person, department, initiallyOpen, onHis
 
 export default function TeamWork({ tasks, allTasks = tasks, people, supervisedScores = {}, initialOwner = 'all', person, department, query, onHistory, onScorecard, onReview, onSetScore, onDeduct, onSourceDocs }) {
   const [owner, setOwner] = useState(initialOwner ? String(initialOwner) : 'all');
+  const [sortBy, setSortBy] = useState('name_asc');
   const groups = new Map();
   for (const task of tasks) {
     const id = String(task.assignee_id);
@@ -223,7 +241,14 @@ export default function TeamWork({ tasks, allTasks = tasks, people, supervisedSc
   }
   const owners = [...new Set(allTasks.map(task => String(task.assignee_id)))].sort((a, b) => person(a).localeCompare(person(b)));
   const selected = owners.includes(owner) ? owner : 'all';
-  const sorted = [...groups.values()].sort((a, b) => person(a.id).localeCompare(person(b.id)));
+  const sorted = [...groups.values()].sort((a, b) => {
+    const sa = supervisedScores[a.id] ?? -1;
+    const sb = supervisedScores[b.id] ?? -1;
+    if (sortBy === 'score_desc') return (Number(sb) - Number(sa)) || person(a.id).localeCompare(person(b.id));
+    if (sortBy === 'score_asc') return (Number(sa) - Number(sb)) || person(a.id).localeCompare(person(b.id));
+    if (sortBy === 'tasks_desc') return (b.tasks.length - a.tasks.length) || person(a.id).localeCompare(person(b.id));
+    return person(a.id).localeCompare(person(b.id));
+  });
   const visible = sorted.filter(group => selected === 'all' || group.id === selected);
 
   return (
@@ -231,15 +256,20 @@ export default function TeamWork({ tasks, allTasks = tasks, people, supervisedSc
       <div className="team-work-heading">
         <div>
           <h2>Team members &amp; progress <span className="count-label">{visible.length} people · {visible.reduce((sum, group) => sum + group.tasks.length, 0)} tasks</span></h2>
-          <small style={{ color: 'var(--theme-muted, #64748b)' }}>Inspect what each team member has done, review submissions to give marks, or deduct marks directly (each person’s score stays independent).</small>
+          <small className="team-work-heading-sub">Inspect what each team member has done, review submissions to give marks, or deduct marks directly (each person’s score stays independent).</small>
         </div>
-        <label>
-          Team member
-          <select aria-label="Team work owner" value={selected} onChange={event => setOwner(event.target.value)}>
+        <div className="team-work-controls">
+          <select className="team-work-select" aria-label="Team work owner" value={selected} onChange={event => setOwner(event.target.value)}>
             <option value="all">All team members ({owners.length})</option>
             {owners.map(id => <option key={id} value={id}>{person(id)}</option>)}
           </select>
-        </label>
+          <select className="team-work-select" aria-label="Sort team members" value={sortBy} onChange={event => setSortBy(event.target.value)}>
+            <option value="name_asc">Name (A–Z)</option>
+            <option value="score_desc">Highest score</option>
+            <option value="score_asc">Lowest score</option>
+            <option value="tasks_desc">Most tasks</option>
+          </select>
+        </div>
       </div>
       {!visible.length ? (
         <section className="panel"><Empty icon={Users} title="No matching team work" text="Published tasks of people reporting under you will appear here." /></section>

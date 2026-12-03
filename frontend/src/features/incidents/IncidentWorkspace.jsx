@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle, ArrowRight, CheckCircle2, Clock3, LoaderCircle, Paperclip,
-  Plus, RefreshCw, ShieldAlert, ShieldCheck, SlidersHorizontal,
+  Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Badge, Empty, ErrorBox, Field, Modal } from '../../components/ui.jsx';
@@ -34,6 +34,7 @@ export default function IncidentWorkspace({ session, embedded = true }) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [kindFilter, setKindFilter] = useState('all');
+  const [slaOnly, setSlaOnly] = useState(false);
   const [modal, setModal] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
@@ -73,203 +74,348 @@ export default function IncidentWorkspace({ session, embedded = true }) {
 
   const incidents = data?.incidents || [];
   const filtered = incidents.filter(item => {
-    const matchesStatus = statusFilter === 'all' || item.status === statusFilter;
+    const matchesStatus = statusFilter === 'all'
+      || (statusFilter === 'active' ? ['open', 'acknowledged'].includes(item.status) : item.status === statusFilter);
     const matchesKind = kindFilter === 'all' || item.kind === kindFilter;
+    const matchesSla = !slaOnly || Boolean(item.sla_breached);
     const q = query.trim().toLowerCase();
     const matchesQuery = !q || [
       item.title, item.description, item.affected_department_name, item.responsible_department_name,
       item.activity_title, item.reported_by_name, item.responsible_user_name,
     ].some(v => String(v || '').toLowerCase().includes(q));
-    return matchesStatus && matchesKind && matchesQuery;
+    return matchesStatus && matchesKind && matchesSla && matchesQuery;
   });
 
   const openCount = incidents.filter(i => ['open', 'acknowledged'].includes(i.status)).length;
   const breachCount = incidents.filter(i => i.sla_breached).length;
   const deductionCount = incidents.filter(i => i.status === 'closed' && Number(i.deduction_pct) > 0).length;
+  const incidentOnlyCount = incidents.filter(i => i.kind !== 'deduction').length;
+  const directDeductionCount = incidents.filter(i => i.kind === 'deduction').length;
+  const hasActiveFilters = Boolean(query.trim()) || statusFilter !== 'all' || kindFilter !== 'all' || slaOnly;
+
+  function resetFilters() {
+    setQuery('');
+    setStatusFilter('all');
+    setKindFilter('all');
+    setSlaOnly(false);
+  }
 
   return <div className={`incidents-workspace ${embedded ? 'workspace-embedded' : ''}`}>
-    <div className="page-heading page-heading-compact">
-      <div>
-        <h1>Service incidents &amp; supervisor deductions</h1>
-        <p style={{ margin: '4px 0 0', fontSize: 13.5, color: '#475569' }}>
-          Report cross-department service outages (e.g. network or IT issues blocking another team) without penalizing affected staff, and record supervisor performance deductions with audit reasons.
-        </p>
-      </div>
-      <div className="heading-actions">
-        <button type="button" className="btn btn-secondary" disabled={loading} onClick={load}><RefreshCw size={15} />Refresh</button>
-        {data?.can_direct_deduct && <button type="button" className="btn btn-secondary" onClick={() => setModal({ kind: 'direct' })}><SlidersHorizontal size={15} />Direct supervisor deduction</button>}
-        {data?.can_report && <button type="button" className="btn btn-primary" onClick={() => setModal({ kind: 'report' })}><Plus size={16} />Report service issue</button>}
-      </div>
-    </div>
+    <section className="inc-hero">
+      <div className="inc-hero-top">
+        <div className="inc-hero-copy">
+          <div className="inc-eyebrow-row">
+            <span className="inc-eyebrow"><span className="inc-eyebrow-dot" />CPSTL · SLA &amp; Service Incidents</span>
+            {session?.system_role === 'md' && <span className="inc-readonly-chip">Executive read-only view</span>}
+          </div>
+          <h1>Service incidents &amp; supervisor deductions</h1>
+          <p className="inc-hero-sub">
+            Report cross-department service outages (e.g. network or IT issues blocking another team) without penalizing affected staff, and record supervisor performance deductions with audit reasons.
+          </p>
+        </div>
 
-    {session?.system_role === 'md' && <Badge>Executive read-only view</Badge>}
+        <div className="inc-hero-actions">
+          <button type="button" className="inc-hero-btn" disabled={loading} onClick={load}>
+            <RefreshCw size={14} className={loading ? 'spin' : ''} />Refresh
+          </button>
+          {data?.can_direct_deduct && (
+            <button type="button" className="inc-hero-btn" onClick={() => setModal({ kind: 'direct' })}>
+              <SlidersHorizontal size={14} />Direct supervisor deduction
+            </button>
+          )}
+          {data?.can_report && (
+            <button type="button" className="inc-hero-btn is-primary" onClick={() => setModal({ kind: 'report' })}>
+              <Plus size={15} />Report service issue
+            </button>
+          )}
+        </div>
+      </div>
+
+      {data && (
+        <div className="inc-metrics" role="region" aria-label="Incident summary">
+          <button
+            type="button"
+            className={`inc-metric ${statusFilter === 'active' ? 'is-active' : ''}`}
+            onClick={() => {
+              setSlaOnly(false);
+              setStatusFilter(prev => prev === 'active' ? 'all' : 'active');
+            }}
+          >
+            <span className="inc-metric-head">
+              <span>Open / active</span>
+              <span className="inc-metric-icon is-amber"><AlertTriangle size={14} /></span>
+            </span>
+            <span className="inc-metric-val">
+              <strong>{String(openCount).padStart(2, '0')}</strong>
+              <small>Awaiting fix or response</small>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`inc-metric ${slaOnly ? 'is-active' : ''}`}
+            onClick={() => setSlaOnly(prev => !prev)}
+          >
+            <span className="inc-metric-head">
+              <span>SLA breaches</span>
+              <span className="inc-metric-icon is-crimson"><Clock3 size={14} /></span>
+            </span>
+            <span className="inc-metric-val">
+              <strong>{String(breachCount).padStart(2, '0')}</strong>
+              <small>Exceeded target SLA</small>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`inc-metric ${kindFilter === 'deduction' ? 'is-active' : ''}`}
+            onClick={() => {
+              setSlaOnly(false);
+              setKindFilter(prev => prev === 'deduction' ? 'all' : 'deduction');
+            }}
+          >
+            <span className="inc-metric-head">
+              <span>Recorded deductions</span>
+              <span className="inc-metric-icon is-violet"><ShieldAlert size={14} /></span>
+            </span>
+            <span className="inc-metric-val">
+              <strong>{String(deductionCount).padStart(2, '0')}</strong>
+              <small>Supervisor score reductions</small>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`inc-metric ${!hasActiveFilters ? 'is-active' : ''}`}
+            onClick={resetFilters}
+          >
+            <span className="inc-metric-head">
+              <span>Total records</span>
+              <span className="inc-metric-icon is-green"><ShieldCheck size={14} /></span>
+            </span>
+            <span className="inc-metric-val">
+              <strong>{String(incidents.length).padStart(2, '0')}</strong>
+              <small>Incidents &amp; deductions</small>
+            </span>
+          </button>
+        </div>
+      )}
+    </section>
+
     {notice && <div className="incident-notice" role="status"><CheckCircle2 size={17} /><span>{notice}</span></div>}
     <ErrorBox error={error} />
 
-    {loading && !data ? <div className="content-loading"><LoaderCircle className="spin" /><p>Loading service incidents…</p></div> : data && <>
-      <section className="stats-grid" aria-label="Incident summary">
-        {[
-          ['Open / active incidents', openCount, 'Awaiting fix or response', AlertTriangle, 'sand'],
-          ['SLA breaches', breachCount, 'Downtime exceeded target SLA', Clock3, 'blue'],
-          ['Recorded deductions', deductionCount, 'Supervisor score reductions', ShieldAlert, 'lilac'],
-          ['Total records', incidents.length, 'Incidents and deductions', ShieldCheck, 'mint'],
-        ].map(([label, value, caption, Icon, tone]) => (
-          <article className="stat" key={label}>
-            <div className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={19} /></span></div>
-            <strong>{String(value).padStart(2, '0')}</strong>
-            <small><span className={`tiny-dot ${tone}`} />{caption}</small>
-          </article>
-        ))}
+    {loading && !data ? <div className="content-loading"><LoaderCircle className="spin" /><p>Loading service incidents…</p></div> : data && (
+      <section className="inc-surface" aria-label="Service incident register">
+        <div className="inc-toolbar">
+          <div className="inc-toolbar-top">
+            <div className="inc-type-pills" role="tablist" aria-label="Filter by record type">
+              {[
+                ['all', 'All records', incidents.length],
+                ['incident', 'Cross-dept incidents', incidentOnlyCount],
+                ['deduction', 'Supervisor deductions', directDeductionCount],
+              ].map(([value, label, count]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={kindFilter === value}
+                  className={`inc-pill-btn ${kindFilter === value ? 'is-active' : ''}`}
+                  onClick={() => setKindFilter(value)}
+                >
+                  <span>{label}</span>
+                  <span className="inc-pill-count">{count}</span>
+                </button>
+              ))}
+              {slaOnly && (
+                <button
+                  type="button"
+                  className="inc-pill-btn is-active"
+                  onClick={() => setSlaOnly(false)}
+                >
+                  <span>SLA breached only</span>
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            <span className="inc-count-chip">
+              Showing {filtered.length} of {incidents.length}
+            </span>
+          </div>
+
+          <div className="inc-filter-row">
+            <label className="inc-search">
+              <Search size={15} />
+              <input
+                aria-label="Search incidents"
+                placeholder="Search incident, department, activity or person…"
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+              />
+              {query && (
+                <button type="button" className="inc-search-clear" aria-label="Clear search" onClick={() => setQuery('')}>
+                  <X size={13} />
+                </button>
+              )}
+            </label>
+
+            <select className="inc-select" aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+              <option value="all">All statuses</option>
+              <option value="active">Open / active</option>
+              <option value="open">Open</option>
+              <option value="acknowledged">Acknowledged</option>
+              <option value="resolved">Resolved (pending review)</option>
+              <option value="closed">Closed (reviewed)</option>
+              <option value="disputed">Disputed</option>
+            </select>
+
+            {hasActiveFilters && (
+              <button type="button" className="btn btn-secondary btn-small" onClick={resetFilters}>
+                Reset filters
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!filtered.length ? (
+          <div className="inc-empty-wrap">
+            <Empty
+              icon={ShieldCheck}
+              title={incidents.length ? 'No matching incidents' : 'No service incidents recorded'}
+              text={incidents.length ? 'Try adjusting your search phrase or status filters.' : 'All operational services are running smoothly with 100% baseline score.'}
+            />
+            {incidents.length > 0 ? (
+              <button type="button" className="btn btn-secondary btn-small" onClick={resetFilters}>
+                Clear active filters
+              </button>
+            ) : data?.can_report ? (
+              <button type="button" className="btn btn-primary btn-small" onClick={() => setModal({ kind: 'report' })}>
+                <Plus size={14} />Report service issue
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="incidents-list">
+            {filtered.map(item => {
+              const [statusLabel, statusTone] = statusMeta[item.status] || [item.status, 'neutral'];
+              return (
+                <article
+                  key={item.id}
+                  className={`incident-card ${item.sla_breached ? 'incident-card--breach' : item.kind === 'deduction' ? 'incident-card--deduction' : ''}`}
+                >
+                  <div className="incident-card-top">
+                    <div>
+                      <small className="incident-card-kicker">
+                        {item.kind === 'deduction' ? `SUPERVISOR DEDUCTION #${item.id}` : `INCIDENT #${item.id}`} · {item.year}
+                      </small>
+                      <h3>{item.title}</h3>
+                    </div>
+                    <div className="incident-badges">
+                      <span className={`incident-pill incident-pill--${item.severity}`}>{severityLabel[item.severity] || item.severity}</span>
+                      <Badge tone={statusTone}>{statusLabel}</Badge>
+                      {item.sla_breached && <span className="incident-pill incident-pill--sla">SLA Breached ({item.downtime_hours}h / {item.sla_hours}h)</span>}
+                      {Number(item.deduction_pct) > 0 && <span className="incident-pill incident-pill--deduct">-{item.deduction_pct}% score</span>}
+                    </div>
+                  </div>
+
+                  <div className="incident-route">
+                    <span>Affected team: <strong>{item.affected_department_name}</strong> (protected)</span>
+                    <ArrowRight size={14} />
+                    <span>Responsible dept: <strong>{item.responsible_department_name}</strong></span>
+                    {item.activity_title && <><span>·</span><span>Activity: <strong>{item.activity_title}</strong> ({item.execution_mode === 'operational' ? 'Operational / SLA' : 'Delivery'})</span></>}
+                    {item.responsible_user_name && <><span>·</span><span>{item.target_scope === 'individual' ? 'Individual deduction:' : 'Owner:'} <strong>{item.responsible_user_name}</strong>{item.target_weight_pct != null ? ` (${item.target_weight_pct}% share)` : ''}</span></>}
+                  </div>
+
+                  <p className="incident-desc">{item.description}</p>
+
+                  <div className="incident-meta">
+                    <span>Reported by: <strong>{item.reported_by_name}</strong></span>
+                    <span>Started: {formatDate(item.started_at)}</span>
+                    {item.resolved_at && <span>Resolved: {formatDate(item.resolved_at)} ({item.downtime_hours}h)</span>}
+                    {item.sla_hours && <span>SLA target: {item.sla_hours}h</span>}
+                    {item.blocked_task_id && <span>Linked blocked task: #{item.blocked_task_id}</span>}
+                  </div>
+
+                  {item.resolution_note && (
+                    <div className="incident-box">
+                      <strong>Resolution note {item.resolved_by_name ? `(${item.resolved_by_name})` : ''}</strong>
+                      {item.resolution_note}
+                    </div>
+                  )}
+
+                  {item.deduction_reason && (
+                    <div className="incident-box incident-box--deduction">
+                      <strong>
+                        {item.status === 'disputed'
+                          ? `Dispute note (${item.decided_by_name || 'Department'})`
+                          : `Supervisor decision: -${item.deduction_pct}% (${item.decided_by_name || 'Supervisor'})`}
+                      </strong>
+                      {item.deduction_reason}
+                    </div>
+                  )}
+
+                  {Array.isArray(item.attachments) && item.attachments.length > 0 && (
+                    <div className="incident-attachments">
+                      {item.attachments.map(att => (
+                        <a key={att.id} className="incident-attachment-link" href={att.url} target="_blank" rel="noopener noreferrer">
+                          <Paperclip size={13} /> {att.original_name} ({Math.max(1, Math.round((att.size_bytes || 0) / 1024))} KB)
+                        </a>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="incident-actions">
+                    {item.can_acknowledge && (
+                      <button type="button" className="btn btn-secondary btn-small" disabled={busyId === item.id} onClick={() => acknowledge(item)}>
+                        {busyId === item.id ? 'Saving…' : 'Acknowledge'}
+                      </button>
+                    )}
+                    {item.can_resolve && (
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => setModal({ kind: 'resolve', incident: item })}>
+                        Mark resolved
+                      </button>
+                    )}
+                    {item.can_deduct && (
+                      <button type="button" className="btn btn-secondary btn-small" onClick={() => setModal({ kind: 'deduct', incident: item })}>
+                        {item.status === 'closed' ? 'Update supervisor deduction' : 'Supervisor review / Deduct %'}
+                      </button>
+                    )}
+                    {item.can_dispute && (
+                      <button type="button" className="text-button" onClick={() => setModal({ kind: 'dispute', incident: item })}>
+                        Dispute
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
-
-      <div className="incidents-toolbar">
-        <div className="incidents-filters">
-          <input aria-label="Search incidents" placeholder="Search incident, department, activity or person…" value={query} onChange={e => setQuery(e.target.value)} />
-          <select aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
-            <option value="all">All statuses</option>
-            <option value="open">Open</option>
-            <option value="acknowledged">Acknowledged</option>
-            <option value="resolved">Resolved (pending review)</option>
-            <option value="closed">Closed (reviewed)</option>
-            <option value="disputed">Disputed</option>
-          </select>
-          <select aria-label="Filter by record type" value={kindFilter} onChange={e => setKindFilter(e.target.value)}>
-            <option value="all">All types</option>
-            <option value="incident">Cross-department incidents</option>
-            <option value="deduction">Direct supervisor deductions</option>
-          </select>
-        </div>
-      </div>
-
-      {!filtered.length ? (
-        <section className="panel">
-          <Empty
-            icon={ShieldCheck}
-            title={incidents.length ? 'No matching incidents' : 'No service incidents recorded'}
-            text={incidents.length ? 'Try a different filter or search phrase.' : 'All operational services are running smoothly with 100% baseline score.'}
-          />
-        </section>
-      ) : (
-        <div className="incidents-list">
-          {filtered.map(item => {
-            const [statusLabel, statusTone] = statusMeta[item.status] || [item.status, 'neutral'];
-            return (
-              <article
-                key={item.id}
-                className={`incident-card ${item.sla_breached ? 'incident-card--breach' : item.kind === 'deduction' ? 'incident-card--deduction' : ''}`}
-              >
-                <div className="incident-card-top">
-                  <div>
-                    <small style={{ color: '#64748b', fontWeight: 600 }}>
-                      {item.kind === 'deduction' ? `SUPERVISOR DEDUCTION #${item.id}` : `INCIDENT #${item.id}`} · {item.year}
-                    </small>
-                    <h3 style={{ margin: '2px 0 0', fontSize: 16 }}>{item.title}</h3>
-                  </div>
-                  <div className="incident-badges">
-                    <span className={`incident-pill incident-pill--${item.severity}`}>{severityLabel[item.severity] || item.severity}</span>
-                    <Badge tone={statusTone}>{statusLabel}</Badge>
-                    {item.sla_breached && <span className="incident-pill incident-pill--sla">SLA Breached ({item.downtime_hours}h / {item.sla_hours}h)</span>}
-                    {Number(item.deduction_pct) > 0 && <span className="incident-pill incident-pill--deduct">-{item.deduction_pct}% score</span>}
-                  </div>
-                </div>
-
-                <div className="incident-route">
-                  <span>Affected team: <strong>{item.affected_department_name}</strong> (protected)</span>
-                  <ArrowRight size={14} />
-                  <span>Responsible dept: <strong>{item.responsible_department_name}</strong></span>
-                  {item.activity_title && <><span>·</span><span>Activity: <strong>{item.activity_title}</strong> ({item.execution_mode === 'operational' ? 'Operational / SLA' : 'Delivery'})</span></>}
-                  {item.responsible_user_name && <><span>·</span><span>{item.target_scope === 'individual' ? 'Individual deduction:' : 'Owner:'} <strong>{item.responsible_user_name}</strong>{item.target_weight_pct != null ? ` (${item.target_weight_pct}% share)` : ''}</span></>}
-                </div>
-
-                <p className="incident-desc">{item.description}</p>
-
-                <div className="incident-meta">
-                  <span>Reported by: <strong>{item.reported_by_name}</strong></span>
-                  <span>Started: {formatDate(item.started_at)}</span>
-                  {item.resolved_at && <span>Resolved: {formatDate(item.resolved_at)} ({item.downtime_hours}h)</span>}
-                  {item.sla_hours && <span>SLA target: {item.sla_hours}h</span>}
-                  {item.blocked_task_id && <span>Linked blocked task: #{item.blocked_task_id}</span>}
-                </div>
-
-                {item.resolution_note && (
-                  <div className="incident-box">
-                    <strong>Resolution note {item.resolved_by_name ? `(${item.resolved_by_name})` : ''}</strong>
-                    {item.resolution_note}
-                  </div>
-                )}
-
-                {item.deduction_reason && (
-                  <div className="incident-box incident-box--deduction">
-                    <strong>
-                      {item.status === 'disputed'
-                        ? `Dispute note (${item.decided_by_name || 'Department'})`
-                        : `Supervisor decision: -${item.deduction_pct}% (${item.decided_by_name || 'Supervisor'})`}
-                    </strong>
-                    {item.deduction_reason}
-                  </div>
-                )}
-
-                {Array.isArray(item.attachments) && item.attachments.length > 0 && (
-                  <div className="incident-attachments">
-                    {item.attachments.map(att => (
-                      <a key={att.id} className="incident-attachment-link" href={att.url} target="_blank" rel="noopener noreferrer">
-                        <Paperclip size={13} /> {att.original_name} ({Math.max(1, Math.round((att.size_bytes || 0) / 1024))} KB)
-                      </a>
-                    ))}
-                  </div>
-                )}
-
-                <div className="incident-actions">
-                  {item.can_acknowledge && (
-                    <button type="button" className="btn btn-secondary btn-small" disabled={busyId === item.id} onClick={() => acknowledge(item)}>
-                      {busyId === item.id ? 'Saving…' : 'Acknowledge'}
-                    </button>
-                  )}
-                  {item.can_resolve && (
-                    <button type="button" className="btn btn-primary btn-small" onClick={() => setModal({ kind: 'resolve', incident: item })}>
-                      Mark resolved
-                    </button>
-                  )}
-                  {item.can_deduct && (
-                    <button type="button" className="btn btn-secondary btn-small" onClick={() => setModal({ kind: 'deduct', incident: item })}>
-                      {item.status === 'closed' ? 'Update supervisor deduction' : 'Supervisor review / Deduct %'}
-                    </button>
-                  )}
-                  {item.can_dispute && (
-                    <button type="button" className="text-button" onClick={() => setModal({ kind: 'dispute', incident: item })}>
-                      Dispute
-                    </button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
-    </>}
+    )}
 
     {modal?.kind === 'report' && data && (
-      <Modal title="Report a service incident" subtitle="Report an issue caused by another department or operational service." onClose={() => setModal(null)}>
+      <Modal className="person-modal" title="Report a service incident" subtitle="Report an issue caused by another department or operational service." onClose={() => setModal(null)}>
         <ReportIncidentForm data={data} onClose={() => setModal(null)} onSaved={afterSave} />
       </Modal>
     )}
     {modal?.kind === 'direct' && data && (
-      <Modal title="Direct supervisor performance deduction" subtitle="Deduct % from a subordinate’s activity with a mandatory audit reason." onClose={() => setModal(null)}>
+      <Modal className="person-modal" title="Direct supervisor performance deduction" subtitle="Deduct % from a subordinate’s activity with a mandatory audit reason." onClose={() => setModal(null)}>
         <DirectDeductionForm data={data} onClose={() => setModal(null)} onSaved={afterSave} />
       </Modal>
     )}
     {modal?.kind === 'resolve' && (
-      <Modal title="Mark service incident resolved" subtitle={`Incident #${modal.incident.id} · ${modal.incident.title}`} onClose={() => setModal(null)}>
+      <Modal className="person-modal" title="Mark service incident resolved" subtitle={`Incident #${modal.incident.id} · ${modal.incident.title}`} onClose={() => setModal(null)}>
         <ResolveIncidentForm incident={modal.incident} onClose={() => setModal(null)} onSaved={afterSave} />
       </Modal>
     )}
     {modal?.kind === 'deduct' && data && (
-      <Modal title="Supervisor performance review & deduction" subtitle={`Incident #${modal.incident.id} · ${modal.incident.title}`} onClose={() => setModal(null)}>
+      <Modal className="person-modal" title="Supervisor performance review & deduction" subtitle={`Incident #${modal.incident.id} · ${modal.incident.title}`} onClose={() => setModal(null)}>
         <DeductIncidentForm incident={modal.incident} assignments={data.assignments} onClose={() => setModal(null)} onSaved={afterSave} />
       </Modal>
     )}
     {modal?.kind === 'dispute' && (
-      <Modal title="Dispute incident attribution" subtitle={`Incident #${modal.incident.id} · ${modal.incident.title}`} onClose={() => setModal(null)}>
+      <Modal className="person-modal" title="Dispute incident attribution" subtitle={`Incident #${modal.incident.id} · ${modal.incident.title}`} onClose={() => setModal(null)}>
         <DisputeIncidentForm incident={modal.incident} onClose={() => setModal(null)} onSaved={afterSave} />
       </Modal>
     )}
