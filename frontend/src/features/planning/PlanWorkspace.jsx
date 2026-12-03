@@ -1,14 +1,14 @@
-import PlanWorkWorkspace from './PlanWorkWorkspace.jsx';
+import PlanOverview from './PlanOverview.jsx';
+import PlansDirectory from './PlansDirectory.jsx';
 import ExtraWorkWorkspace from '../delivery/ExtraWorkWorkspace.jsx';
 import { registerNavigationGuard } from '../../services/navigationGuard.js';
-import DashboardCharts from '../../components/DashboardCharts.jsx';
 import OrganizationChart from '../organization/OrganizationChart.jsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, BarChart3, Check, CheckCircle2, ChevronRight, CircleHelp,
-  ClipboardList, Copy, FileCheck2, FilePenLine, FileSpreadsheet, FolderOpen, FolderTree, History, LayoutDashboard,
-  LoaderCircle, LogOut, Menu, Plus, Save, Search, Send, ShieldCheck, Target,
-  Trash2, Users, X,
+  AlertTriangle, ArrowLeft, ArrowRight, BarChart3, Building2, CalendarDays, Check, CheckCircle2,
+  ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardList, Copy, FileCheck2,
+  FileDown, FileSpreadsheet, FolderOpen, FolderTree, History, LayoutDashboard, LoaderCircle, LogOut,
+  Menu, Plus, Save, Search, Send, ShieldCheck, Target, Trash2, Users, X,
 } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { randomUuid } from '../../services/randomId.js';
@@ -16,13 +16,15 @@ import { InfoDetails, Avatar, Badge, Brand, Empty, ErrorBox, Field, Modal, Route
 import { ProfileAvatarButton } from '../../components/ProfilePhotoControl.jsx';
 import WorkspaceSwitcher, { canFeature } from '../../components/WorkspaceSwitcher.jsx';
 import './planning.css';
+import './plan-detail.css';
 import SubActivities, { PublishedSubActivities } from './SubActivities.jsx';
-import PersonalAllocationWorkspace from '../allocations/PersonalAllocationWorkspace.jsx';
 import MonthlyKpiWorkspace from '../kpi/MonthlyKpiWorkspace.jsx';
 import IncidentWorkspace from '../incidents/IncidentWorkspace.jsx';
 import EvaluationDocumentsWorkspace from '../documents/EvaluationDocumentsWorkspace.jsx';
 import DepartmentSummaryModal from '../reports/DepartmentSummaryModal.jsx';
 import { workspacePath } from '../../app/workspaceRoutes.js';
+
+const ScorecardModal = lazy(() => import('../scorecard/ScorecardModal.jsx'));
 
 const emptyWorkspace = { plans: [], owners: [], departments: [], memberships: [], can_edit: false };
 const sameId = (a, b) => String(a) === String(b);
@@ -48,13 +50,14 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
   const [status, setStatus] = useState('all');
   const [modal, setModal] = useState(null);
   const [deptSummary, setDeptSummary] = useState(false);
+  const [scorecard, setScorecard] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [toast, setToast] = useState('');
   const leaving = useRef(false);
-  const allocationGuard = useRef(null);
   const editor = session.system_role === 'plan_editor' || Boolean(session.access?.plan_editor);
+  const allowScorecard = canFeature(session, 'scorecard');
   const roleName = editor ? 'Performance plan editor' : session.designation || 'Team member';
 
   async function refresh() {
@@ -75,7 +78,7 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
     if (!dirty) return;
     return registerNavigationGuard(action => setPending(() => action));
   }, [dirty]);
-  function guard(action) { if (dirty) setPending(() => action); else if (allocationGuard.current) allocationGuard.current(action); else action(); }
+  function guard(action) { if (dirty) setPending(() => action); else action(); }
   function leave(path) {
     leaving.current = true;
     window.location.assign(path);
@@ -104,23 +107,12 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
     try { await request('/logout', { method: 'POST' }); onSession(null); }
     catch (err) { setToast(err.message); }
   }
-  const filtered = useMemo(() => data.plans.filter(plan => {
-    const owner = ownerOf(data, plan.owner_id);
-    return [plan.code, plan.title, owner?.name, owner?.employee_number].some(value => String(value || '').toLowerCase().includes(query.toLowerCase())) &&
-      (year === 'all' || String(plan.year) === year) && (status === 'all' || plan.status === status);
-  }), [data, query, year, status]);
-  const published = data.plans.filter(plan => plan.status === 'published');
-  const drafts = data.plans.filter(plan => plan.status === 'draft');
-  const kpiCount = data.plans.reduce((sum, plan) => sum + plan.kpi_count, 0);
   const years = [...new Set(data.plans.map(plan => plan.year))].sort((a, b) => b - a);
-  const canCreate = editor;
   const navigation = [
     ['overview', 'Overview', LayoutDashboard, ['overview'], 'Planning health & priorities'],
     ['plans', editor ? 'Plans & history' : 'My plans & history', FolderTree, ['plans', 'history'], 'Plans, revisions & publication'],
-    ...(editor ? [
-      ['work', 'Work assignments', ClipboardList, ['work'], 'Delegation & linked KPAs'],
-      ...(canFeature(session, 'extra_work') ? [['extra', 'Extra work', ClipboardList, ['extra'], 'Department extra work']] : []),
-      ['allocations', 'Personal allocations', Users, ['allocations'], 'Review personal 100% weights'],
+    ...(editor && canFeature(session, 'extra_work') ? [
+      ['extra', 'Extra work', ClipboardList, ['extra'], 'Department extra work'],
     ] : []),
   ];
   const currentSection = navigation.find(([, , , views]) => views.includes(page));
@@ -132,45 +124,61 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
       <div className="workspace-label"><span className="workspace-dot" /> PERFORMANCE WORKSPACE</div><WorkspaceSwitcher session={session} active="planning" /><div className="nav-caption">{editor ? 'PLAN EDITOR' : 'MY PERFORMANCE'}</div>
       <nav className="workspace-primary-nav" aria-label="Performance planning">{navigation.map(([key, label, Icon, views, caption]) => <RouteLink key={key} href={workspacePath('planning', key)} aria-current={views.includes(page) ? 'page' : undefined} className={`nav-item ${views.includes(page) ? 'nav-active' : ''}`} onNavigate={() => navigate(key)}><Icon size={20} /><span>{label}<small>{caption}</small></span>{key === 'plans' && <span className="nav-count">{data.plans.length}</span>}</RouteLink>)}</nav>
       <div className="workspace-nav-divider" /><div className="nav-caption">MEASUREMENT & REPORTS</div><nav aria-label="Planning reports">{canFeature(session, 'monthly_kpi') && <RouteLink className={`nav-item workspace-utility-link ${page === 'results' ? 'nav-active' : ''}`} aria-current={page === 'results' ? 'page' : undefined} href="/planning/results" onNavigate={() => navigate('results')}><BarChart3 size={18} /><span>Monthly KPI Results</span></RouteLink>}{canFeature(session, 'documents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'documents' ? 'nav-active' : ''}`} aria-current={page === 'documents' ? 'page' : undefined} href="/planning/documents" onNavigate={() => navigate('documents')}><FolderOpen size={18} /><span>Evaluation documents</span></RouteLink>}{canFeature(session, 'incidents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'incidents' ? 'nav-active' : ''}`} aria-current={page === 'incidents' ? 'page' : undefined} href="/planning/incidents" onNavigate={() => navigate('incidents')}><AlertTriangle size={18} /><span>Service incidents</span></RouteLink>}{onWork && <button className="nav-item workspace-utility-link" onClick={() => guard(onWork)}><ArrowLeft size={18} /><span>Work dashboard</span></button>}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><Target size={23} /></span><strong>{editor ? 'Every responsibility counts.' : 'Your agreed responsibilities.'}</strong><p>{editor ? 'One personal plan, with clear targets and a complete 100% allocation.' : 'See the latest published plan and the targets agreed for your role.'}</p><button onClick={() => setModal({ kind: 'guide' })}>Planning guide <ChevronRight size={15} /></button></div>
+      <div className="sidebar-bottom">
         <div className="sidebar-user"><ProfileAvatarButton session={session} onSession={onSession} small /><span><strong>{session.name}</strong><small>{roleName}</small></span><button className="icon-button" title="Sign out" aria-label="Sign out" onClick={() => guard(logout)}><LogOut size={17} /></button></div>
       </div>
     </aside>
     <div className="workspace"><header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={22} /></button><span>CPSTL</span><ChevronRight size={14} /><strong>{detail ? detail.plan.code : page === 'results' ? 'Monthly KPI Results' : page === 'documents' ? 'Evaluation documents' : page === 'incidents' ? 'Service incidents' : currentSection?.[1] || 'Performance planning'}</strong></div><div className="topbar-right"><span className="planning-role"><ShieldCheck size={14} />{editor ? 'Planning access' : 'Read-only access'}</span><button className="icon-button" aria-label="Open planning guide" onClick={() => setModal({ kind: 'guide' })}><CircleHelp size={20} /></button><span className="topbar-divider" /><ProfileAvatarButton session={session} onSession={onSession} small /></div></header>
       <main>
-        {page === 'documents' ? <EvaluationDocumentsWorkspace session={session} embedded /> : page === 'incidents' ? <IncidentWorkspace session={session} embedded /> : page === 'work' ? <PlanWorkWorkspace onOpenPlan={id => { navigate('plans'); openPlan(id); }} /> : page === 'extra' ? <ExtraWorkWorkspace session={session} plannedHref="/planning/plans" notificationTarget={notificationTarget} /> : page === 'allocations' ? <PersonalAllocationWorkspace session={session} embedded navigationGuard={allocationGuard} onBack={() => navigate('overview')} /> : page === 'results' ? <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} /> : <>
-        {['plans', 'history'].includes(page) && <nav className="workspace-section-tabs" aria-label="Plan views">{[['plans', 'Performance plans', FolderTree], ['history', 'Revision history', History]].map(([key, label, Icon]) => <RouteLink key={key} href={workspacePath('planning', key)} aria-current={page === key ? 'page' : undefined} className={page === key ? 'is-active' : ''} onNavigate={() => navigate(key)}><Icon size={17} /><span>{label}</span>{key === 'plans' && <small>{data.plans.length}</small>}</RouteLink>)}</nav>}
+        {page === 'documents' ? <EvaluationDocumentsWorkspace session={session} embedded /> : page === 'incidents' ? <IncidentWorkspace session={session} embedded /> : page === 'extra' ? <ExtraWorkWorkspace session={session} plannedHref="/planning/plans" notificationTarget={notificationTarget} /> : page === 'results' ? <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} /> : <>
         {error && <div className="load-error"><ErrorBox error={error} /><button className="btn btn-secondary" onClick={() => refresh().catch(() => {})}>Retry</button></div>}
-        {loading || detailLoading ? <div className="content-loading"><LoaderCircle className="spin" /><p>Opening performance plans…</p></div> : detail ? <PlanEditor key={`${detail.plan.id}-${detail.plan.revision}`} detail={detail} data={data} onDirty={setDirty} onBack={() => navigate('plans')} onSaved={saved} onHistory={() => setModal({ kind: 'history' })} onClone={() => setModal({ kind: 'clone', plan: detail.plan })} /> : <>
-          <div className="page-heading page-heading-compact planning-page-heading"><div><h1>{page === 'overview' ? 'Overview' : editor ? 'Plans & history' : 'My plans & history'}</h1></div>{editor && page !== 'history' && <div className="heading-actions">{data.departments.length > 0 && <button type="button" className="btn btn-secondary" onClick={() => setDeptSummary(true)}><FileSpreadsheet size={16} />Dept summary &amp; freeze</button>}<button className="btn btn-primary" onClick={() => setModal({ kind: 'create' })}><Plus size={18} /> Create plan</button></div>}</div>
-          {editor && data.department_scoped && <div className="planning-scope"><span>Editor departments</span>{data.departments.length ? data.departments.map(department => <Badge key={department.id}>{department.name}</Badge>) : <span>No department assigned. Ask an administrator to assign your planning departments in People.</span>}</div>}
-          {page === 'overview' && <><DashboardCharts title="Planning analytics" groupTitle="Plans by owner" records={data.plans.map(p => ({ id: p.id, label: p.title, status: p.status === 'published' ? 'Published' : 'Draft', group: ownerOf(data, p.owner_id)?.name || 'Previous owner' }))} /><details className="reporting-details"><summary>View organization reporting chart</summary><OrganizationChart /></details>
-            <section className="stats-grid" aria-label="Planning summary">{[
-              [editor ? 'Personal plans' : 'Published plans', data.plans.length, editor ? 'Across the organization' : 'Available to you', FolderTree, 'mint'],
-              ['Published', published.length, 'Available to plan owners', FileCheck2, 'blue'],
-              [editor ? 'Draft plans' : 'Key result areas', editor ? drafts.length : data.plans.reduce((sum, p) => sum + p.kpa_count, 0), editor ? 'Being prepared or revised' : 'Defined in your plans', FilePenLine, 'sand'],
-              ['KPI definitions', kpiCount, 'With agreed measurement fields', Target, 'lilac'],
-            ].map(([label, value, caption, Icon, tone]) => <article className="stat" key={label}><div className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={19} /></span></div><strong>{String(value).padStart(2, '0')}</strong><small><span className={`tiny-dot ${tone}`} />{caption}</small></article>)}</section>
-            {editor && <InfoDetails title="Planning guide"><div className="planning-intro"><div><span className="planning-intro-icon"><ClipboardList size={24} /></span><div><h2>A complete plan starts with a clear allocation</h2><p>A plan can cover several departments. Its KPA weights add up to one personal 100%.</p></div></div><button className="text-button" onClick={() => setModal({ kind: 'guide' })}>How planning works <ArrowRight size={16} /></button></div></InfoDetails>}
-          </>}
+        {loading || detailLoading ? <div className="content-loading"><LoaderCircle className="spin" /><p>Opening performance plans…</p></div> : detail ? <PlanEditor key={`${detail.plan.id}-${detail.plan.revision}`} detail={detail} data={data} onDirty={setDirty} onBack={() => navigate('plans')} onSaved={saved} onHistory={() => setModal({ kind: 'history' })} onClone={() => setModal({ kind: 'clone', plan: detail.plan })} onScorecard={allowScorecard && detail.plan.owner_id ? () => setScorecard({ ownerId: Number(detail.plan.owner_id), ownerName: ownerOf(data, detail.plan.owner_id)?.name || '', year: detail.plan.year }) : undefined} /> : <>
+          {page === 'overview' && (
+            <PlanOverview
+              session={session}
+              data={data}
+              editor={editor}
+              years={years}
+              onNavigate={navigate}
+              onOpenPlan={id => openPlan(id, false)}
+              onCreatePlan={() => setModal({ kind: 'create' })}
+              onClonePlan={plan => setModal({ kind: 'clone', plan })}
+              onOpenSummary={() => setDeptSummary(true)}
+              orgChart={<OrganizationChart />}
+            />
+          )}
           {editor && !data.owners.length && <div className="form-note planning-owner-note"><Users size={20} /><span>To create a plan, add an active person to an active department.</span></div>}
-          {page !== 'overview' && <section className="panel planning-list">
-            <div className="panel-heading"><div><h2>{page === 'history' ? 'Plan records' : 'Performance plans'} <span className="count-label">{data.plans.length}</span></h2><p>{editor ? 'One personal plan per person for each year' : 'Published versions only'}</p></div></div>
-            <div className="plan-filters"><label className="plan-search"><Search size={17} /><input aria-label="Search performance plans" placeholder="Search plans, owners or EPF…" value={query} onChange={e => setQuery(e.target.value)} /></label><select aria-label="Filter plans by year" value={year} onChange={e => setYear(e.target.value)}><option value="all">All years</option>{years.map(y => <option value={y} key={y}>{y}</option>)}</select>{editor && <select aria-label="Filter plans by status" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select>}</div>
-            <PlanTable plans={filtered} data={data} editor={editor} onOpen={id => openPlan(id, page === 'history')} onCreate={() => setModal({ kind: 'create' })} canCreate={canCreate}
-              onClone={editor && page === 'plans' ? plan => setModal({ kind: 'clone', plan }) : undefined}
-              onRemove={editor && page === 'plans' ? plan => setModal({ kind: 'remove', plan }) : undefined} />
-          </section>}
+          {page !== 'overview' && (
+            <PlansDirectory
+              page={page}
+              data={data}
+              editor={editor}
+              years={years}
+              query={query}
+              onQueryChange={setQuery}
+              year={year}
+              onYearChange={setYear}
+              status={status}
+              onStatusChange={setStatus}
+              onNavigate={navigate}
+              onOpenPlan={(id, showHistory) => openPlan(id, showHistory)}
+              onCreatePlan={() => setModal({ kind: 'create' })}
+              onClonePlan={plan => setModal({ kind: 'clone', plan })}
+              onRemovePlan={plan => setModal({ kind: 'remove', plan })}
+              onOpenSummary={() => setDeptSummary(true)}
+              onScorecard={allowScorecard ? (plan, owner) => setScorecard({ ownerId: Number(plan.owner_id), ownerName: owner?.name || '', year: plan.year }) : undefined}
+            />
+          )}
         </>}
         </>}
         <footer className="workspace-footer"><span><span className="footer-dot" /> CPSTL Performance Management</span><span>Ceylon Petroleum Storage Terminals Limited</span></footer>
       </main>
     </div>
-    {modal?.kind === 'create' && <Modal title="Create a personal plan" subtitle="Choose a department, select a person and set the performance year." onClose={() => setModal(null)}>
+    {modal?.kind === 'create' && <Modal className="person-modal" title="Create a personal plan" subtitle="Choose a department, assign an owner and set the performance year." onClose={() => setModal(null)}>
       <CreatePlanForm data={data} onClose={() => setModal(null)}
         onCreated={async id => { setModal(null); await saved(id, 'Draft plan created. Add its KPAs and targets.'); }} />
     </Modal>}
-    {modal?.kind === 'clone' && <Modal title="Clone performance plan" subtitle={`${modal.plan.code} · ${modal.plan.year}`} onClose={() => setModal(null)}>
+    {modal?.kind === 'clone' && <Modal className="person-modal" title="Clone performance plan" subtitle={`Source: ${modal.plan.code} · ${modal.plan.year}`} onClose={() => setModal(null)}>
       <ClonePlanForm plan={modal.plan} owners={data.owners} existingPlans={data.plans} onClose={() => setModal(null)}
         onCloned={async (id, message) => { setModal(null); await saved(id, message); }} />
     </Modal>}
@@ -189,17 +197,9 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
     ].map(([number, title, text]) => <div className="help-step" key={number}><span>{number}</span><div><h3>{title}</h3><p>{text}</p></div></div>)}<div className="form-note"><History size={18} /><span>Each saved change keeps a revision history. Recent item changes are highlighted for three days.</span></div></div><div className="modal-footer"><button className="btn btn-primary" onClick={() => setModal(null)}>Got it <Check size={16} /></button></div></Modal>}
     {pending && <Modal title="Leave your unsaved changes?" subtitle="Your last saved draft will remain available." onClose={() => setPending(null)}><div className="modal-body"><p className="confirm-copy">You have changes that have not been saved. Stay here to save them, or discard these edits and continue.</p></div><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setPending(null)}>Keep editing</button><button className="btn btn-primary" onClick={() => { const action = pending; setPending(null); setDirty(false); action(); }}>Discard edits</button></div></Modal>}
     {deptSummary && data.departments.length > 0 && <DepartmentSummaryModal departments={data.departments} initialDepartmentId={data.departments[0].id} initialYear={years[0] || new Date().getFullYear()} onClose={() => setDeptSummary(false)} />}
+    {scorecard && <Suspense fallback={null}><ScorecardModal ownerId={scorecard.ownerId} ownerName={scorecard.ownerName} initialYear={scorecard.year} onClose={() => setScorecard(null)} /></Suspense>}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
   </div>;
-}
-
-function PlanTable({ plans, data, editor, onOpen, onCreate, canCreate, onClone, onRemove }) {
-  if (!plans.length) return <Empty icon={FolderTree} title={editor ? 'Your next plan starts here' : 'No published plans yet'} text={editor ? 'Create a draft for a person, then add their KPAs, KPI targets and activities.' : 'Your plan editor will publish your agreed responsibilities here.'} action={canCreate ? <button className="btn btn-primary" onClick={onCreate}><Plus size={16} /> Create your first plan</button> : null} />;
-  return <div className="table-scroll"><table className="plan-table"><thead><tr><th>Personal plan</th><th>Plan owner</th><th>Structure</th><th>Allocation</th><th>Status</th><th><span className="sr-only">Plan actions</span></th></tr></thead><tbody>{plans.map(plan => { const owner = ownerOf(data, plan.owner_id); return <tr key={plan.id}><td><button className="plan-name" onClick={() => onOpen(plan.id)}><span className="plan-document-icon"><FolderTree size={21} /></span><span><strong>{plan.title}</strong><small>{plan.code} · {plan.year}</small></span></button></td><td><div className="head-name"><Avatar name={owner?.name} src={owner?.avatar_url} small /><span><strong>{owner?.name || 'Owner unavailable'}</strong>{owner?.employee_number && <small style={{ display: 'block', color: 'var(--theme-muted, #64748b)', fontSize: 12, marginTop: 2 }}>EPF {owner.employee_number}</small>}</span></div></td><td><span className="plan-structure">{plan.kpa_count} KPAs <span>·</span> {plan.kpi_count} KPIs<small>{plan.activity_count} activities</small></span></td><td><Allocation total={plan.weight_total} empty={!plan.kpa_count} /></td><td><PlanStatus plan={plan} />{plan.can_edit === false && editor && <small>Department view only</small>}</td><td><div className="plan-row-actions">
-    <button className="icon-button" aria-label={`Open ${plan.code}`} onClick={() => onOpen(plan.id)}><ArrowRight size={17} /></button>
-    {onClone && plan.can_edit !== false && <button className="icon-button" title="Clone to another person or year" aria-label={`Clone plan ${plan.code}`} onClick={() => onClone(plan)}><Copy size={16} /></button>}
-    {onRemove && plan.can_edit !== false && <button className="icon-button danger" title="Delete plan" aria-label={`Delete plan ${plan.code}`} onClick={() => onRemove(plan)}><Trash2 size={17} /></button>}
-  </div></td></tr>; })}</tbody></table></div>;
 }
 
 function OwnerCombobox({
@@ -452,50 +452,80 @@ function ClonePlanForm({ plan, owners = [], existingPlans = [], onClose, onClone
   }
 
   return <form onSubmit={submit}>
-    <div className="modal-body">
+    <div className="modal-body person-modal-body">
       <ErrorBox error={error} />
-      <p className="confirm-copy">Copies all KPAs, KPIs, evaluation sources, activities, operational SLA modes, and sub-activities into a new draft that you can tweak before publishing.</p>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <button type="button" className={`btn btn-small ${mode === 'person' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => switchMode('person')}>
-          <Users size={15} /> Copy to another person
-        </button>
-        <button type="button" className={`btn btn-small ${mode === 'year' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => switchMode('year')}>
-          <Copy size={15} /> Copy to next year (same person)
-        </button>
+
+      <div className="person-form-section plan-modal-section-owner">
+        <div className="person-form-section-head">
+          <span className="person-form-step">01</span>
+          <div>
+            <h3>Clone destination</h3>
+            <p>Copies all KPAs, KPIs, evaluation sources, activities, SLA modes and sub-activities into an independent draft.</p>
+          </div>
+        </div>
+
+        <div className="clone-mode-grid">
+          <button type="button" className={`clone-mode-card ${mode === 'person' ? 'is-active' : ''}`} onClick={() => switchMode('person')}>
+            <span className="clone-mode-icon"><Users size={16} /></span>
+            <span>
+              <strong>Copy to another person</strong>
+              <small>Assign a fresh draft to a colleague</small>
+            </span>
+          </button>
+          <button type="button" className={`clone-mode-card ${mode === 'year' ? 'is-active' : ''}`} onClick={() => switchMode('year')}>
+            <span className="clone-mode-icon"><CalendarDays size={16} /></span>
+            <span>
+              <strong>Copy to next year</strong>
+              <small>Roll over for the same owner</small>
+            </span>
+          </button>
+        </div>
+
+        {mode === 'person' && (
+          <Field label="Target plan owner (EPF or name)" required hint="Type EPF digits (e.g. 16, 1650) or name to filter live.">
+            <OwnerCombobox
+              owners={candidateOwners}
+              value={ownerId}
+              disabled={busy}
+              disabledIds={takenOwnerIds}
+              disabledLabel={`Has ${year} plan`}
+              onChange={nextId => {
+                setOwnerId(nextId);
+                applySuggestion('person', nextId, year);
+              }}
+            />
+          </Field>
+        )}
       </div>
-      {mode === 'person' && (
-        <Field label="Target plan owner (EPF or name)" required hint="Type EPF digits (e.g. 16, 1650) or name to filter live.">
-          <OwnerCombobox
-            owners={candidateOwners}
-            value={ownerId}
-            disabled={busy}
-            disabledIds={takenOwnerIds}
-            disabledLabel={`Has ${year} plan`}
-            onChange={nextId => {
-              setOwnerId(nextId);
-              applySuggestion('person', nextId, year);
-            }}
-          />
+
+      <div className="person-form-section plan-modal-section-details">
+        <div className="person-form-section-head">
+          <span className="person-form-step">02</span>
+          <div>
+            <h3>New draft identity</h3>
+            <p>Review the target year, permanent Plan ID and title before creating the draft.</p>
+          </div>
+        </div>
+
+        <div className="form-grid">
+          <Field label="Target year" required>
+            <input type="number" min="2000" max="2100" required value={year} onChange={e => {
+              const val = Number(e.target.value);
+              setYear(e.target.value);
+              if (val >= 2000 && val <= 2100) {
+                applySuggestion(mode, mode === 'person' ? ownerId : plan.owner_id, val);
+              }
+            }} />
+          </Field>
+          <Field label="New Plan ID" required>
+            <input required maxLength={64} value={code} onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} placeholder="e.g. PLAN-2026-17614" />
+          </Field>
+        </div>
+        <Field label="New plan title" required>
+          <input required maxLength={180} value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. 2026 KPI plan — Employee Name" />
         </Field>
-      )}
-      <div className="form-grid">
-        <Field label="Target year" required>
-          <input type="number" min="2000" max="2100" required value={year} onChange={e => {
-            const val = Number(e.target.value);
-            setYear(e.target.value);
-            if (val >= 2000 && val <= 2100) {
-              applySuggestion(mode, mode === 'person' ? ownerId : plan.owner_id, val);
-            }
-          }} />
-        </Field>
-        <Field label="New Plan ID" required>
-          <input required maxLength={64} value={code} onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} placeholder="e.g. PLAN-2026-17614" />
-        </Field>
+        <div className="form-note" style={{ marginBottom: 12 }}><Copy size={17} /><span>{mode === 'person' ? 'Creates an independent draft for the selected person. The original plan and its progress are untouched.' : `Activity due dates will automatically shift to ${year}. Existing assignments and progress from ${plan.year} are not copied.`}</span></div>
       </div>
-      <Field label="New plan title" required>
-        <input required maxLength={180} value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. 2026 KPI plan — Employee Name" />
-      </Field>
-      <div className="form-note"><Copy size={17} /><span>{mode === 'person' ? 'Creates an independent draft for the selected person. The original plan and its progress are untouched.' : `Activity due dates will automatically shift to ${year}. Existing assignments and progress from ${plan.year} are not copied.`}</span></div>
     </div>
     <div className="modal-footer">
       <button className="btn btn-secondary" type="button" disabled={busy} onClick={onClose}>Cancel</button>
@@ -562,15 +592,6 @@ function RemovePlanDialog({ plan, onClose, onRemoved }) {
   </Modal>;
 }
 
-function PlanStatus({ plan }) {
-  return <span className="plan-status-wrap"><Badge tone={plan.status === 'published' ? 'mint' : 'draft'}>{plan.status === 'published' ? 'Published' : plan.imported ? 'Excel draft' : 'Draft'}</Badge>{plan.status === 'draft' && plan.published_revision && <small>Published version available</small>}</span>;
-}
-
-function Allocation({ total, empty = false, label }) {
-  const complete = Math.abs(total - 1) < 0.00005 && !empty;
-  return <div className={`allocation ${complete ? 'allocation-complete' : ''}`}><div><span>{label || (empty ? 'Not allocated' : percent(total))}</span>{complete && <CheckCircle2 size={13} />}</div><span className="allocation-track"><span style={{ width: `${Math.min(Math.max(total, 0), 1) * 100}%` }} /></span></div>;
-}
-
 function CreatePlanForm({ data, onClose, onCreated }) {
   const currentYear = new Date().getFullYear();
   const [departmentId, setDepartmentId] = useState(() => (data.departments.length === 1 ? String(data.departments[0].id) : ''));
@@ -614,23 +635,74 @@ function CreatePlanForm({ data, onClose, onCreated }) {
       .sort((a, b) => String(a.owner_epf || a.owner_name).localeCompare(String(b.owner_epf || b.owner_name), undefined, { numeric: true })),
     [data]
   );
+  const selectedDept = data.departments.find(d => sameId(d.id, departmentId));
+  const selectedTemplate = copyablePlans.find(p => sameId(p.id, copyFromPlanId));
   const departments = departmentsForOwner(data, form.owner_id);
   const code = form.code ?? (selectedOwner && form.year ? `PLAN-${form.year}-${selectedOwner.employee_number || selectedOwner.id}`.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 64) : '');
   return <form onSubmit={submit}>
-    <div className="modal-body">
+    <div className="modal-body person-modal-body">
       <ErrorBox error={error} />
-      <Field label="Department" required>
-        <select value={departmentId} required disabled={busy} onChange={event => {
-          setDepartmentId(event.target.value);
-          setForm(previous => ({ ...previous, owner_id: '' }));
-          setError(null);
-        }}>
-          <option value="">Select department</option>
-          {data.departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
-        </select>
-      </Field>
-      <div className="form-grid">
-        <Field label="Plan owner (EPF or name)" required hint={departmentId ? 'Type EPF (e.g. 16, 1650) or name to filter and pick.' : 'Choose a department first.'}>
+
+      <div className="plan-preview-card" aria-label="Plan preview">
+        <div className="plan-preview-avatar">
+          {selectedOwner ? (
+            <Avatar name={selectedOwner.name} src={selectedOwner.avatar_url} />
+          ) : (
+            <span className="plan-preview-placeholder-icon"><FolderTree size={20} /></span>
+          )}
+        </div>
+        <div className="plan-preview-copy">
+          <div className="plan-preview-title-row">
+            <strong>{form.title.trim() || (selectedOwner ? `${form.year} KPI plan — ${selectedOwner.name}` : 'New personal performance plan')}</strong>
+            {code && <span className="plan-preview-code">{code}</span>}
+          </div>
+          <div className="plan-preview-sub">
+            {selectedOwner ? (
+              <span>{selectedOwner.name}{selectedOwner.employee_number ? ` · EPF ${selectedOwner.employee_number}` : ''}{selectedOwner.designation ? ` · ${selectedOwner.designation}` : ''}</span>
+            ) : (
+              <span>Select a department and plan owner below to initialize the draft.</span>
+            )}
+          </div>
+          <div className="plan-preview-sub" style={{ marginTop: 6 }}>
+            {selectedDept && <span className="plan-preview-chip"><Building2 size={11} /> {selectedDept.name}</span>}
+            {form.year && <span className="plan-preview-chip"><CalendarDays size={11} /> {form.year}</span>}
+            {departments.filter(d => !sameId(d.id, departmentId)).map(d => (
+              <span className="plan-preview-chip" key={d.id}><Building2 size={11} /> {d.name}</span>
+            ))}
+            {selectedTemplate && (
+              <span className="plan-preview-chip is-copy"><Copy size={11} /> Copying {selectedTemplate.kpa_count} KPAs from {selectedTemplate.owner_name}</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="person-form-section plan-modal-section-owner">
+        <div className="person-form-section-head">
+          <span className="person-form-step">01</span>
+          <div>
+            <h3>Owner &amp; performance year</h3>
+            <p>Pick the department, target year, and employee who owns this personal plan.</p>
+          </div>
+        </div>
+
+        <div className="form-grid">
+          <Field label="Department" required>
+            <select value={departmentId} required disabled={busy} onChange={event => {
+              setDepartmentId(event.target.value);
+              setForm(previous => ({ ...previous, owner_id: '' }));
+              setError(null);
+            }}>
+              <option value="">Select department</option>
+              {data.departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Performance year" required>
+            <input type="number" min="2000" max="2100" value={form.year}
+              onChange={event => setForm({ ...form, year: event.target.value })} required />
+          </Field>
+        </div>
+
+        <Field label="Plan owner (EPF or name)" required hint={departmentId ? 'Type EPF number (e.g. 11434) or name to filter and pick.' : 'Choose a department first.'}>
           <OwnerCombobox
             owners={owners}
             value={form.owner_id}
@@ -648,41 +720,46 @@ function CreatePlanForm({ data, onClose, onCreated }) {
             }}
           />
         </Field>
-        <Field label="Performance year" required>
-          <input type="number" min="2000" max="2100" value={form.year}
-            onChange={event => setForm({ ...form, year: event.target.value })} required />
-        </Field>
       </div>
-      <Field label="Plan title" required>
-        <input value={form.title} onChange={event => setForm({ ...form, title: event.target.value })}
-          maxLength={180} placeholder="e.g. 2026 IT and digital services plan" required />
-      </Field>
-      {copyablePlans.length > 0 && (
-        <Field
-          label="Copy from another person’s plan (optional)"
-          hint="Leave blank to start empty, or pick an existing plan to copy all its KPAs, KPIs, activities and weights into this draft."
-        >
-          <select value={copyFromPlanId} disabled={busy} onChange={event => setCopyFromPlanId(event.target.value)}>
-            <option value="">Start blank (empty plan)</option>
-            {copyablePlans.map(p => (
-              <option key={p.id} value={p.id}>
-                {p.owner_epf ? `EPF ${p.owner_epf} · ` : ''}{p.owner_name} — {p.title} ({p.year} · {p.kpa_count} KPAs · {p.activity_count} activities)
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
-      <Field label="Plan ID" required hint="A permanent identifier. Letters, numbers, hyphens and underscores.">
-        <input value={code} onChange={event => setForm({ ...form, code: event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') })}
-          maxLength={64} placeholder="PLAN-2026-EMP001" required />
-      </Field>
-      {selectedOwner && <div className="selected-owner">
-        <Avatar name={selectedOwner.name} src={selectedOwner.avatar_url} />
-        <div><strong>{selectedOwner.name}</strong><span>EPF {selectedOwner.employee_number} · {selectedOwner.designation}</span>
-          <div className="owner-departments">{departments.map(department => <Badge key={department.id}>{department.name}</Badge>)}</div>
+
+      <div className="person-form-section plan-modal-section-details">
+        <div className="person-form-section-head">
+          <span className="person-form-step">02</span>
+          <div>
+            <h3>Plan identity &amp; starting structure</h3>
+            <p>Set the plan title and permanent Plan ID, or optionally copy responsibilities from an existing plan.</p>
+          </div>
         </div>
-      </div>}
-      <div className="form-note"><Target size={18} /><span>{copyFromPlanId ? 'All KPAs, KPIs, activities, SLA modes and evaluation sources from the selected plan will be copied into a new draft you can edit before publishing.' : 'The selected person has one plan per year, with KPA weights adding up to 100%. You can save incomplete allocations as a draft.'}</span></div>
+
+        <div className="form-grid">
+          <Field label="Plan title" required>
+            <input value={form.title} onChange={event => setForm({ ...form, title: event.target.value })}
+              maxLength={180} placeholder="e.g. 2026 IT and digital services plan" required />
+          </Field>
+          <Field label="Plan ID" required hint="Letters, numbers, hyphens and underscores.">
+            <input value={code} onChange={event => setForm({ ...form, code: event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') })}
+              maxLength={64} placeholder="PLAN-2026-EMP001" required />
+          </Field>
+        </div>
+
+        {copyablePlans.length > 0 && (
+          <Field
+            label="Copy from another person’s plan (optional)"
+            hint="Leave blank to start empty, or pick an existing plan to copy all its KPAs, KPIs, activities and weights into this draft."
+          >
+            <select value={copyFromPlanId} disabled={busy} onChange={event => setCopyFromPlanId(event.target.value)}>
+              <option value="">Start blank (empty plan)</option>
+              {copyablePlans.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.owner_epf ? `EPF ${p.owner_epf} · ` : ''}{p.owner_name} — {p.title} ({p.year} · {p.kpa_count} KPAs · {p.activity_count} activities)
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+
+        <div className="form-note" style={{ marginBottom: 12 }}><Target size={18} /><span>{copyFromPlanId ? 'All KPAs, KPIs, activities, SLA modes and evaluation sources from the selected plan will be copied into a new draft you can edit before publishing.' : 'The selected person has one plan per year, with KPA weights adding up to 100%. You can save incomplete allocations as a draft.'}</span></div>
+      </div>
     </div>
     <div className="modal-footer">
       <button className="btn btn-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
@@ -694,9 +771,10 @@ function CreatePlanForm({ data, onClose, onCreated }) {
   </form>;
 }
 
-function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone }) {
+function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone, onScorecard }) {
   const [draft, setDraft] = useState(() => clone(detail.plan));
   const [expanded, setExpanded] = useState(new Set());
+  const [kpaQuery, setKpaQuery] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(null);
   const [confirmPublish, setConfirmPublish] = useState(false), [remove, setRemove] = useState(null);
   const ownerIsNonHof = data.memberships.some(m => sameId(m.user_id, draft.owner_id) && m.responsibility !== 'hof');
@@ -707,10 +785,33 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
   const availableDepartments = departmentsForOwner(data, draft.owner_id);
   const issues = detail.issues || [];
   const total = sumWeights(draft.kpas);
+  const allocComplete = Math.abs(total - 1) < 0.00005 && draft.kpas.length > 0;
+  const allocPct = Math.min(Math.max(total, 0), 1) * 100;
   const kpiCount = draft.kpas.reduce((sum, kpa) => sum + kpa.kpis.length, 0);
   const activityCount = draft.kpas.reduce((sum, kpa) => sum + kpa.kpis.reduce((sub, kpi) => sub + kpi.activities.length, 0), 0);
+  const allKpasExpanded = draft.kpas.length > 0 && draft.kpas.every(kpa => expanded.has(kpa.code));
+  const indexedKpas = useMemo(() => {
+    const term = kpaQuery.trim().toLowerCase();
+    return draft.kpas
+      .map((kpa, index) => ({ kpa, index }))
+      .filter(({ kpa }) => {
+        if (!term) return true;
+        if ([kpa.code, kpa.title, kpa.category, departmentOf(data, kpa.department_id)?.name].some(v => String(v || '').toLowerCase().includes(term))) return true;
+        return kpa.kpis.some(kpi =>
+          [kpi.code, kpi.title].some(v => String(v || '').toLowerCase().includes(term)) ||
+          kpi.activities.some(act => [act.code, act.title].some(v => String(v || '').toLowerCase().includes(term)))
+        );
+      });
+  }, [draft.kpas, kpaQuery, data]);
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   function change(action) { setDraft(previous => { const next = clone(previous); action(next); return next; }); }
+  function toggleAllKpas() {
+    if (allKpasExpanded) {
+      setExpanded(new Set());
+    } else {
+      setExpanded(new Set(draft.kpas.map(kpa => kpa.code)));
+    }
+  }
   function addKpa() { const code = newId('KPA'); setExpanded(previous => new Set(previous).add(code)); change(next => next.kpas.push({ code, title: '', department_id: availableDepartments.length === 1 ? availableDepartments[0].id : '', category: '', weight: null, notes: '', kpis: [] })); }
   function toggleLevel(event, code) {
     if (event.target !== event.currentTarget) return;
@@ -759,20 +860,161 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
     catch (err) { setConfirmPublish(false); setError(err); }
     finally { setBusy(false); }
   }
-  return <>
-    <button className="back-button" onClick={onBack}><ArrowLeft size={16} />All performance plans</button>
-    <div className="page-heading editor-heading"><div><div className="eyebrow">{draft.code} <span className="editor-revision">VERSION {draft.revision}</span></div><h1>{draft.title}</h1><p>{owner?.name || 'Owner unavailable'} <span className="separator-dot">·</span> {draft.year} <span className="separator-dot">·</span> {detail.department_view_only ? 'Department plan view' : editor ? 'Personal performance plan' : 'Published personal plan'}</p></div><div className="editor-heading-status"><PlanStatus plan={{ ...draft, imported: !!draft.excel_source, published_revision: detail.published_revision }} />{editor && onClone && <button className="text-button" type="button" onClick={onClone}><Copy size={15} />Clone plan</button>}<button className="text-button" onClick={onHistory}><History size={15} />Revision history</button></div></div>
-    {draft.excel_source && <p className="form-note"><FileSpreadsheet size={17} /><span>Excel source · {draft.excel_source.filename} · {draft.excel_source.sheet}</span></p>}
+  const statusLabel = draft.status === 'published' ? 'Published' : draft.excel_source ? 'Excel draft' : 'Draft';
+  return <div className="plan-detail-shell">
+    <section className="pdet-hero" aria-label="Performance plan summary">
+      <div className="pdet-hero-top">
+        <button className="pdet-back-btn" type="button" onClick={onBack}>
+          <ArrowLeft size={15} /> All performance plans
+        </button>
+        <div className="pdet-hero-actions">
+          <span className={`pdet-status-chip ${draft.status === 'published' ? 'is-published' : 'is-draft'}`}>
+            <span className="pdet-status-dot" />
+            {statusLabel}
+          </span>
+          {onScorecard && (
+            <button className="pdet-hero-btn" type="button" onClick={onScorecard}>
+              <FileDown size={14} /> Scorecard PDF
+            </button>
+          )}
+          {editor && onClone && (
+            <button className="pdet-hero-btn" type="button" onClick={onClone}>
+              <Copy size={14} /> Clone plan
+            </button>
+          )}
+          <button className="pdet-hero-btn" type="button" onClick={onHistory}>
+            <History size={14} /> Revision history
+          </button>
+        </div>
+      </div>
+
+      <div className="pdet-hero-body">
+        <div className="pdet-eyebrow-row">
+          <span className="pdet-code-pill">{draft.code}</span>
+          <span className="pdet-ver-pill">Version {draft.revision}</span>
+          <span className="pdet-type-label">
+            {detail.department_view_only ? 'Department plan view' : editor ? 'Personal performance plan' : 'Published personal plan'}
+          </span>
+        </div>
+        <h1 className="pdet-hero-title">{draft.title}</h1>
+        <div className="pdet-owner-row">
+          <span className="pdet-owner-pill">
+            <Avatar name={owner?.name} src={owner?.avatar_url} small />
+            <strong>{owner?.name || 'Owner unavailable'}</strong>
+            {owner?.employee_number && <small>· EPF {owner.employee_number}</small>}
+          </span>
+          <span className="pdet-meta-chip">
+            <CalendarDays size={13} /> {draft.year}
+          </span>
+          {availableDepartments.map(dept => (
+            <span className="pdet-meta-chip" key={dept.id}>
+              <Building2 size={13} /> {dept.name}
+            </span>
+          ))}
+          {draft.excel_source && (
+            <span className="pdet-meta-chip is-excel" title={`Imported from ${draft.excel_source.filename} (${draft.excel_source.sheet})`}>
+              <FileSpreadsheet size={13} /> {draft.excel_source.filename} · {draft.excel_source.sheet}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="pdet-metrics">
+        <div className="pdet-metric">
+          <span className="pdet-metric-label">KPAs</span>
+          <strong className="pdet-metric-value">{draft.kpas.length}</strong>
+        </div>
+        <div className="pdet-metric">
+          <span className="pdet-metric-label">KPIs</span>
+          <strong className="pdet-metric-value">{kpiCount}</strong>
+        </div>
+        <div className="pdet-metric">
+          <span className="pdet-metric-label">Activities</span>
+          <strong className="pdet-metric-value">{activityCount}</strong>
+        </div>
+        <div className="pdet-metric pdet-metric-alloc">
+          <div className="pdet-metric-alloc-head">
+            <span className="pdet-metric-label">{detail.department_view_only ? 'Department share' : 'Personal plan allocation'}</span>
+            <strong className={`pdet-metric-alloc-val ${allocComplete ? 'is-complete' : ''}`}>
+              {!draft.kpas.length ? 'Not set' : percent(total)}
+              {allocComplete && <CheckCircle2 size={15} />}
+            </strong>
+          </div>
+          <div className={`pdet-metric-bar ${allocComplete ? 'is-complete' : ''}`}>
+            <span style={{ width: `${allocPct}%` }} />
+          </div>
+        </div>
+        <div className="pdet-metric">
+          <span className="pdet-metric-label">{editor ? 'Last published' : 'Published on'}</span>
+          <strong className="pdet-metric-value is-date">{dateLabel(draft.published_at)}</strong>
+        </div>
+      </div>
+    </section>
+
     <ErrorBox error={error} />
-    <section className="plan-summary-bar"><div><span>KPAs</span><strong>{draft.kpas.length}</strong></div><div><span>KPIs</span><strong>{kpiCount}</strong></div><div><span>Activities</span><strong>{activityCount}</strong></div><div className="summary-allocation"><span>{detail.department_view_only ? 'Department share' : 'Personal plan allocation'}</span><Allocation total={total} empty={!draft.kpas.length} /></div><div><span>{editor ? 'Last published' : 'Published on'}</span><strong className="summary-date">{dateLabel(draft.published_at)}</strong></div></section>
-    {detail.department_view_only && <div className="form-note">Department view only. Other departments and full-plan history are hidden. Editing, publishing and deletion require access to the complete plan.</div>}
+    {detail.department_view_only && <div className="pdet-notice is-warn"><ShieldCheck size={18} /><span>Department view only. Other departments and full-plan history are hidden. Editing, publishing and deletion require access to the complete plan.</span></div>}
     {!editor ? <PublishedPlan plan={draft} data={data} /> : <>
-      {detail.published_revision && draft.status === 'draft' && <div className="published-note"><FileCheck2 size={18} /><p>A published version is available to the plan owner. These draft edits stay private until you publish a new version.</p></div>}
+      {detail.published_revision && draft.status === 'draft' && <div className="pdet-notice"><FileCheck2 size={18} /><span>A published version is available to the plan owner. These draft edits stay private until you publish a new version.</span></div>}
       <form id="performance-plan-form" onSubmit={save} onInvalidCapture={revealInvalid}>
-        <fieldset className="plan-fieldset" disabled={busy}><section className="panel plan-title-panel"><Field label="Plan title" required><input value={draft.title} onChange={e => change(next => { next.title = e.target.value; })} maxLength={180} required /></Field><div className="plan-fixed-details"><span><Users size={15} />{owner?.name}</span><span><FolderTree size={15} />{draft.code}</span><span>{draft.year}</span></div></section>
-          <div className="plan-section-heading"><div><h2>Key performance areas</h2><p>Allocate one 100% total across every department in this personal plan.</p></div><button className="btn btn-secondary" type="button" onClick={addKpa} disabled={draft.kpas.length >= 20}><Plus size={16} />Add KPA</button></div>
+        <fieldset className="plan-fieldset" disabled={busy}>
+          <section className="pdet-title-card">
+            <Field label="Plan title" required>
+              <input value={draft.title} onChange={e => change(next => { next.title = e.target.value; })} maxLength={180} required />
+            </Field>
+            <div className="pdet-title-meta">
+              <span className="pdet-title-tag"><Users size={13} />{owner?.name || 'Owner'}</span>
+              <span className="pdet-title-tag"><FolderTree size={13} />{draft.code}</span>
+              <span className="pdet-title-tag"><CalendarDays size={13} />{draft.year}</span>
+            </div>
+          </section>
+
+          <div className="pdet-section-bar">
+            <div className="pdet-section-left">
+              <div className="pdet-section-heading-row">
+                <h2>Key performance areas</h2>
+                <span className={`pdet-alloc-badge ${allocComplete ? 'is-ok' : ''}`}>
+                  {allocComplete ? '100% allocated' : `${percent(total)} allocated`}
+                </span>
+              </div>
+              <p>Allocate one 100% total across every department in this personal plan.</p>
+            </div>
+            <div className="pdet-section-actions">
+              {draft.kpas.length > 0 && (
+                <>
+                  <label className="pdet-inline-search">
+                    <Search size={14} />
+                    <input
+                      aria-label="Filter KPAs, KPIs or activities"
+                      placeholder="Filter KPAs, KPIs…"
+                      value={kpaQuery}
+                      onChange={e => setKpaQuery(e.target.value)}
+                    />
+                    {kpaQuery && (
+                      <button type="button" className="icon-button" aria-label="Clear filter" onClick={() => setKpaQuery('')} style={{ padding: 2 }}>
+                        <X size={13} />
+                      </button>
+                    )}
+                  </label>
+                  <button type="button" className="pdet-toggle-all-btn" onClick={toggleAllKpas}>
+                    {allKpasExpanded ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
+                    {allKpasExpanded ? 'Collapse all' : 'Expand all'}
+                  </button>
+                </>
+              )}
+              <button className="pdet-add-kpa-btn" type="button" onClick={addKpa} disabled={draft.kpas.length >= 20}>
+                <Plus size={15} /> Add KPA
+              </button>
+            </div>
+          </div>
+
           {!draft.kpas.length && <section className="panel"><Empty icon={Target} title="Add the first area of responsibility" text="Start with a KPA, then add the KPIs and activities that support it." action={<button className="btn btn-primary" type="button" onClick={addKpa}><Plus size={16} />Add first KPA</button>} /></section>}
-          {draft.kpas.map((kpa, i) => <details className="kpa-editor" key={kpa.code} data-plan-level={kpa.code} open={expanded.has(kpa.code)} onToggle={event => toggleLevel(event, kpa.code)}><summary><span className="kpa-number">{String(i + 1).padStart(2, '0')}</span><span><small>{kpa.code}</small><strong>{kpa.title || 'New key performance area'}</strong></span><div className="item-summary-right">{recent(kpa.changed_at) && <span className="recent-label">Recent change</span>}<span className="weight-pill">{percent(kpa.weight)}</span><ChevronRight size={17} /></div></summary><div className="kpa-editor-body"><div className="item-actions"><span>KPA details</span><button className="text-button remove-item" type="button" onClick={() => setRemove({ label: kpa.title || kpa.code, action: () => change(next => next.kpas.splice(i, 1)) })}><Trash2 size={14} />Remove KPA</button></div>
+          {draft.kpas.length > 0 && !indexedKpas.length && (
+            <section className="panel"><Empty icon={Search} title="No matching KPAs or KPIs" text={`No responsibilities match "${kpaQuery}".`} action={<button className="btn btn-secondary" type="button" onClick={() => setKpaQuery('')}>Clear filter</button>} /></section>
+          )}
+          {indexedKpas.map(({ kpa, index: i }) => {
+            const deptName = departmentOf(data, kpa.department_id)?.name;
+            const kpaActCount = kpa.kpis.reduce((s, k) => s + k.activities.length, 0);
+            return <details className="kpa-editor" key={kpa.code} data-plan-level={kpa.code} open={expanded.has(kpa.code)} onToggle={event => toggleLevel(event, kpa.code)}><summary><span className="kpa-number">{String(i + 1).padStart(2, '0')}</span><span><small>{kpa.code}</small><strong>{kpa.title || 'New key performance area'}</strong>{(deptName || kpa.category) && <div className="pdet-kpa-meta-line">{deptName && <span className="pdet-kpa-subchip">{deptName}</span>}{kpa.category && <span className="pdet-kpa-subchip">{kpa.category}</span>}</div>}</span><div className="item-summary-right">{recent(kpa.changed_at) && <span className="recent-label">Recent change</span>}<span className="pdet-kpa-count-pill">{kpa.kpis.length} KPI{kpa.kpis.length === 1 ? '' : 's'} · {kpaActCount} act.</span><span className="weight-pill">{percent(kpa.weight)}</span><ChevronRight size={17} /></div></summary><div className="kpa-editor-body"><div className="item-actions"><span>KPA details</span><button className="text-button remove-item" type="button" onClick={() => setRemove({ label: kpa.title || kpa.code, action: () => change(next => next.kpas.splice(i, 1)) })}><Trash2 size={14} />Remove KPA</button></div>
             <Field label="KPA title" required><textarea rows={2} value={kpa.title} onChange={e => change(next => { next.kpas[i].title = e.target.value; })} maxLength={1000} placeholder="Describe the area of responsibility" required /></Field><div className="kpa-fields"><Field label="Department" required><select value={kpa.department_id} required onChange={e => change(next => { next.kpas[i].department_id = Number(e.target.value); })}><option value="">Select department</option>{availableDepartments.map(dept => <option key={dept.id} value={dept.id}>{dept.name}</option>)}</select></Field><Field label="Balanced scorecard category"><input value={kpa.category || ''} maxLength={100} placeholder="e.g. Finance" onChange={e => change(next => { next.kpas[i].category = e.target.value; })} /></Field><WeightField label="Weight in personal plan" value={kpa.weight} onChange={value => change(next => { next.kpas[i].weight = value; })} /></div><Field label="KPA notes"><input value={kpa.notes || ''} maxLength={1000} onChange={e => change(next => { next.kpas[i].notes = e.target.value; })} placeholder="Optional context" /></Field>
             <div className="nested-section-heading"><div><h3>KPIs in this KPA</h3><span>{percent(sumWeights(kpa.kpis))} allocated</span></div><button type="button" className="btn btn-secondary btn-small" disabled={kpa.kpis.length >= 30} onClick={() => addKpi(i)}><Plus size={14} />Add KPI</button></div>
             {!kpa.kpis.length && <div className="nested-empty">No KPIs yet. Add the measures used to assess this responsibility.</div>}
@@ -781,15 +1023,26 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
               {!kpi.activities.length && <div className="nested-empty activity-empty">Add the work needed to deliver this KPI.</div>}
               {kpi.activities.map((activity, k) => <details className="activity-editor" key={activity.code} data-plan-level={activity.code} open={expanded.has(activity.code)} onToggle={event => toggleLevel(event, activity.code)}><summary className="plan-level-summary"><span><small>{activity.code}{(activity.execution_mode || 'delivery') === 'operational' ? ` · Operational / SLA${activity.sla_hours ? ` (${activity.sla_hours}h)` : ''}` : ''}</small><strong>{activity.title || 'New activity'}</strong></span><span className="plan-level-metrics"><span className="weight-pill">{percent(activity.weight)}</span><ChevronRight size={17} /></span></summary><div className="activity-editor-content"><div className="activity-editor-label"><span>{activity.code}</span>{recent(activity.changed_at) && <span className="recent-label">Recent change</span>}<button type="button" className="icon-button danger" aria-label={`Remove ${activity.code}`} onClick={() => setRemove({ label: activity.title || activity.code, action: () => change(next => next.kpas[i].kpis[j].activities.splice(k, 1)) })}><Trash2 size={14} /></button></div><Field label="Activity description" required><textarea rows={2} value={activity.title} maxLength={1000} placeholder="Describe the work to be done" required onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].title = e.target.value; })} /></Field><div className="activity-fields"><WeightField label="Weight within KPI" value={activity.weight} onChange={value => change(next => { next.kpas[i].kpis[j].activities[k].weight = value; })} /><Field label="Execution mode" hint="Operational activities start at 100% and only drop on supervisor deductions or SLA breaches."><select value={activity.execution_mode || 'delivery'} onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].execution_mode = e.target.value; if (e.target.value !== 'operational') next.kpas[i].kpis[j].activities[k].sla_hours = null; })}><option value="delivery">Delivery / Project (0% → 100%)</option><option value="operational">Operational / SLA (100% − deductions)</option></select></Field>{(activity.execution_mode || 'delivery') === 'operational' && <Field label="SLA target (hours)" hint="Optional max recovery hours before SLA breach."><input type="number" min="1" max="720" placeholder="e.g. 4" value={activity.sla_hours ?? ''} onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].sla_hours = e.target.value === '' ? null : Number(e.target.value); })} /></Field>}<Field label="Due date (optional)"><input type="date" value={activity.due_date || ''} onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].due_date = e.target.value; })} /></Field><Field label="Activity notes"><input value={activity.notes || ''} maxLength={1000} placeholder="Optional" onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].notes = e.target.value; })} /></Field></div><SubActivities activity={activity} onChange={rows => change(next => { next.kpas[i].kpis[j].activities[k].sub_activities = rows; })} onRemove={setRemove} /></div></details>)}
             </div></details>)}
-          </div></details>)}
+          </div></details>;
+          })}
         </fieldset>
       </form>
       <section className={`publication-check panel ${!issues.length && !dirty ? 'publication-ready' : ''}`}><div><ShieldCheck size={20} /><div><h3>{dirty ? 'Save to check publication readiness' : issues.length ? `${issues.length} item${issues.length === 1 ? '' : 's'} to resolve before publishing` : 'Ready to publish'}</h3><p>{dirty ? 'Your current edits have not been saved or validated for publication.' : issues.length ? 'Drafts can stay incomplete. Resolve these details before publishing.' : 'The saved allocation and required KPI fields are complete.'}</p></div></div>{!dirty && issues.length > 0 && <ul>{issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>}</section>
-      <div className="plan-save-bar"><div><span className={dirty ? 'unsaved-dot' : 'saved-dot'} />{dirty ? 'Unsaved changes' : `Saved version ${draft.revision}`}<small>{draft.status === 'published' ? 'Published' : 'Draft'}</small></div><div><button type="submit" form="performance-plan-form" className="btn btn-secondary" disabled={busy || !dirty}>{busy ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}Save draft</button><button className="btn btn-primary" disabled={busy || dirty || issues.length > 0 || draft.status === 'published'} onClick={() => setConfirmPublish(true)}><Send size={16} />Publish plan</button></div></div>
+      <div className="plan-save-bar">
+        <div className="pdet-save-status">
+          <span className={dirty ? 'unsaved-dot' : 'saved-dot'} />
+          <span>{dirty ? 'Unsaved changes' : `Saved version ${draft.revision}`}</span>
+          <small>{draft.status === 'published' ? 'Published' : 'Draft'}</small>
+        </div>
+        <div className="pdet-save-actions">
+          <button type="submit" form="performance-plan-form" className="btn btn-secondary" disabled={busy || !dirty}>{busy ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}Save draft</button>
+          <button className="btn btn-primary" disabled={busy || dirty || issues.length > 0 || draft.status === 'published'} onClick={() => setConfirmPublish(true)}><Send size={16} />Publish plan</button>
+        </div>
+      </div>
     </>}
     {confirmPublish && <Modal title="Publish this performance plan?" subtitle={`${draft.code} · version ${draft.revision}`} onClose={() => { if (!busy) setConfirmPublish(false); }}><div className="modal-body"><p className="confirm-copy">This publishes the saved plan for <strong>{owner?.name}</strong>. The plan owner will see this version. Future edits will start a new draft while this published version stays available.</p>{ownerIsNonHof && <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 13, cursor: 'pointer' }}><input type="checkbox" checked={autoActivate} onChange={e => setAutoActivate(e.target.checked)} /><span>Auto-start personal activities with immediate supervisor as reviewer (when a single reporting manager exists)</span></label>}</div><div className="modal-footer"><button className="btn btn-secondary" disabled={busy} onClick={() => setConfirmPublish(false)}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={publish}>{busy ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}Publish now</button></div></Modal>}
     {remove && <Modal title="Remove this responsibility?" subtitle="The removal is recorded when you save the draft." onClose={() => setRemove(null)}><div className="modal-body"><p className="confirm-copy"><strong>{remove.label}</strong> and its child items will be removed from the current draft. Previously saved revisions remain in the history.</p></div><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setRemove(null)}>Keep item</button><button className="btn btn-primary" onClick={() => { remove.action(); setRemove(null); }}>Remove from draft</button></div></Modal>}
-  </>;
+  </div>;
 }
 
 function WeightField({ label, value, onChange }) {

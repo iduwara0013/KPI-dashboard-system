@@ -1,6 +1,6 @@
 const pages = {
   admin: ['overview', 'people', 'departments', 'reporting', 'access', 'activity'],
-  planning: ['work', 'extra', 'overview', 'plans', 'history', 'allocations', 'results', 'incidents', 'documents'],
+  planning: ['extra', 'overview', 'plans', 'history', 'results', 'incidents', 'documents'],
   md: ['extra', 'overview', 'departments', 'hofs', 'work', 'incidents', 'documents'],
   hof: ['extra', 'overview', 'breakdown', 'activities', 'own', 'delegated', 'team', 'reviews', 'personal', 'results', 'incidents', 'documents'],
   delivery: ['extra', 'overview', 'activities', 'kpis', 'tasks', 'reviews', 'team', 'personal', 'results', 'incidents', 'documents'],
@@ -51,7 +51,7 @@ export function resolveWorkspace(pathname, user) {
   const [workspace, page = workspace === 'delivery' ? defaultDeliveryPage(user) : 'overview', ...extra]
     = path === '/' ? [home] : path.slice(1).split('/');
   if (extra.length || !Object.hasOwn(pages, workspace) || !pages[workspace].includes(page)) return { error: 'not_found' };
-  const editorOnly = workspace === 'planning' && ['allocations', 'extra', 'work'].includes(page);
+  const editorOnly = workspace === 'planning' && ['extra'].includes(page);
   const superAdminOnly = workspace === 'admin' && page === 'departments';
   const featureByPage = { results: 'monthly_kpi', extra: 'extra_work', incidents: 'incidents', documents: 'documents' };
   const requiredFeature = featureByPage[page];

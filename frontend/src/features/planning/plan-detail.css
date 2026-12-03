@@ -1,0 +1,1042 @@
+/* ═══════════════════════════════════════════════════════════════
+   CPSTL Executive Plan Detail & Editor (Light + Dark)
+   ═══════════════════════════════════════════════════════════════ */
+
+.plan-detail-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* ── Hero Header ─────────────────────────────────────────────── */
+.pdet-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 20px 26px 22px;
+  background:
+    radial-gradient(560px 260px at 94% -10%, rgba(197, 18, 12, 0.30), transparent 64%),
+    radial-gradient(460px 220px at 8% 120%, rgba(56, 189, 248, 0.14), transparent 62%),
+    linear-gradient(132deg, #0b1628 0%, #122443 56%, #192d52 100%);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 40px -24px rgba(10, 22, 42, 0.65);
+}
+
+.pdet-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, #c5120c 0%, #ef4444 42%, rgba(255, 255, 255, 0.2) 100%);
+}
+
+.pdet-hero-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.pdet-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+}
+
+.pdet-back-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+  transform: translateX(-2px);
+}
+
+.pdet-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdet-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.pdet-status-chip.is-published {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.pdet-status-chip.is-draft {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border: 1px solid rgba(251, 191, 36, 0.38);
+}
+
+.pdet-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pdet-hero-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+}
+
+.pdet-hero-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.36);
+  transform: translateY(-1px);
+}
+
+/* Main Identity */
+.pdet-hero-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pdet-eyebrow-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdet-code-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(197, 18, 12, 0.28);
+  border: 1px solid rgba(248, 113, 113, 0.38);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pdet-ver-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pdet-type-label {
+  font-size: 12px;
+  color: rgba(203, 213, 225, 0.82);
+  font-weight: 500;
+}
+
+.pdet-hero-title {
+  margin: 0;
+  font-size: clamp(1.32rem, 2.2vw, 1.72rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+.pdet-owner-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.pdet-owner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.pdet-owner-pill strong {
+  font-weight: 700;
+}
+
+.pdet-owner-pill small {
+  color: rgba(203, 213, 225, 0.85);
+  font-size: 11.5px;
+}
+
+.pdet-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+  color: #cbd5e1;
+  font-weight: 500;
+}
+
+.pdet-meta-chip.is-excel {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.28);
+  color: #a7f3d0;
+}
+
+/* Integrated 5-Metric Strip inside Hero */
+.pdet-metrics {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 100px)) minmax(200px, 1.4fr) minmax(160px, 1fr);
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.pdet-metric {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.pdet-metric-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(203, 213, 225, 0.78);
+}
+
+.pdet-metric-value {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  line-height: 1.15;
+}
+
+.pdet-metric-value.is-date {
+  font-size: 14px;
+  font-weight: 700;
+  color: #e2e8f0;
+  line-height: 1.35;
+}
+
+.pdet-metric-alloc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pdet-metric-alloc-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 19px;
+  font-weight: 800;
+  color: #fbbf24;
+  line-height: 1.15;
+}
+
+.pdet-metric-alloc-val.is-complete {
+  color: #34d399;
+}
+
+.pdet-metric-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.pdet-metric-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+  transition: width 0.25s ease;
+}
+
+.pdet-metric-bar.is-complete > span {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+/* ── Compact Plan Title Card ─────────────────────────────────── */
+.pdet-title-card {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e2e8f0);
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.06);
+  margin-bottom: 18px;
+}
+
+.pdet-title-card .field {
+  flex: 1 1 360px;
+  margin-bottom: 0;
+}
+
+.pdet-title-card .field label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--theme-muted, #64748b);
+  margin-bottom: 6px;
+}
+
+.pdet-title-card .field input {
+  font-size: 14.5px;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 10px 13px;
+}
+
+.pdet-title-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+}
+
+.pdet-title-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--theme-raised, #f8fafc);
+  border: 1px solid var(--theme-line, #e2e8f0);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--theme-muted, #475569);
+}
+
+/* ── KPA Section Toolbar ─────────────────────────────────────── */
+.pdet-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e2e8f0);
+  margin-bottom: 14px;
+}
+
+.pdet-section-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pdet-section-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.pdet-section-left h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--theme-ink, #0f172a);
+}
+
+.pdet-section-left p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--theme-muted, #64748b);
+}
+
+.pdet-alloc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+.pdet-alloc-badge.is-ok {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.28);
+}
+
+[data-theme="dark"] .pdet-alloc-badge {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.3);
+}
+
+[data-theme="dark"] .pdet-alloc-badge.is-ok {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+.pdet-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdet-inline-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--theme-line, #dce3ec);
+  background: var(--theme-raised, #f8fafc);
+  color: var(--theme-muted, #64748b);
+  min-width: 190px;
+}
+
+.pdet-inline-search:focus-within {
+  border-color: #1d4ed8;
+  background: var(--theme-surface, #ffffff);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+
+.pdet-inline-search input {
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: 12.5px;
+  color: var(--theme-ink, #0f172a);
+  width: 100%;
+  min-width: 0;
+  font-family: inherit;
+}
+
+.pdet-toggle-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--theme-line, #dce3ec);
+  background: var(--theme-surface, #ffffff);
+  color: var(--theme-ink, #334155);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.pdet-toggle-all-btn:hover {
+  background: var(--theme-raised, #f1f5f9);
+  border-color: var(--theme-subtle, #cbd5e1);
+}
+
+.pdet-add-kpa-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 0;
+  background: linear-gradient(135deg, #c5120c, #a40e09);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 4px 12px -4px rgba(197, 18, 12, 0.55);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.pdet-add-kpa-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.pdet-add-kpa-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Upgraded KPA Accordion Cards ────────────────────────────── */
+.plan-detail-shell .kpa-editor {
+  border-radius: 14px;
+  border: 1px solid var(--theme-line, #e2e8f0);
+  background: var(--theme-surface, #ffffff);
+  box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.05);
+  overflow: hidden;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.plan-detail-shell .kpa-editor[open] {
+  border-color: rgba(29, 78, 216, 0.35);
+  box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.16);
+}
+
+.plan-detail-shell .kpa-editor > summary {
+  padding: 15px 18px;
+  transition: background 0.15s ease;
+}
+
+.plan-detail-shell .kpa-editor > summary:hover {
+  background: var(--theme-raised, #f8fafc);
+}
+
+.plan-detail-shell .kpa-editor[open] > summary {
+  background: var(--theme-raised, #f8fafc);
+  border-bottom: 1px solid var(--theme-line, #e2e8f0);
+}
+
+.plan-detail-shell .kpa-number {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #102342, #1e3a6b);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  border: 0;
+}
+
+.pdet-kpa-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+
+.pdet-kpa-subchip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--theme-raised, #f1f5f9);
+  border: 1px solid var(--theme-line, #e2e8f0);
+  color: var(--theme-muted, #64748b);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.pdet-kpa-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--theme-raised, #f1f5f9);
+  border: 1px solid var(--theme-line, #e2e8f0);
+  color: var(--theme-muted, #475569);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.plan-detail-shell .weight-pill {
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-weight: 800;
+  font-size: 12px;
+  background: rgba(16, 35, 66, 0.08);
+  color: #102342;
+  border: 1px solid rgba(16, 35, 66, 0.14);
+}
+
+[data-theme="dark"] .plan-detail-shell .weight-pill {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.3);
+}
+
+/* Nested KPI & Activity polish */
+.plan-detail-shell .kpi-editor {
+  border-radius: 12px;
+  border-color: var(--theme-line, #e2e8f0);
+}
+
+.plan-detail-shell .activity-editor {
+  border-radius: 10px;
+  border-color: var(--theme-line, #e2e8f0);
+}
+
+/* ── Publication Check Card ──────────────────────────────────── */
+.plan-detail-shell .publication-check {
+  border-radius: 14px;
+  border: 1px solid var(--theme-line, #e2e8f0);
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.06);
+  margin-bottom: 12px;
+}
+
+.plan-detail-shell .publication-check.publication-ready {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.06), var(--theme-surface, #ffffff));
+}
+
+/* ── Sticky Floating Save & Publish Bar (Clears Dark Mode Pill) ─ */
+.plan-detail-shell .plan-save-bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 40;
+  margin-top: 10px;
+  margin-right: 154px;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--theme-line, #dbe3ee);
+  box-shadow: 0 14px 32px -12px rgba(11, 22, 40, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+[data-theme="dark"] .plan-detail-shell .plan-save-bar {
+  background: rgba(15, 23, 42, 0.94);
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.6);
+}
+
+.pdet-save-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--theme-ink, #0f172a);
+}
+
+.pdet-save-status small {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--theme-raised, #f1f5f9);
+  border: 1px solid var(--theme-line, #e2e8f0);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--theme-muted, #64748b);
+}
+
+.pdet-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ── Read-Only Published Plan Upgrade ────────────────────────── */
+.plan-detail-shell .published-kpa {
+  border-radius: 14px;
+  border: 1px solid var(--theme-line, #e2e8f0);
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.06);
+}
+
+/* ── Notice Banners ──────────────────────────────────────────── */
+.pdet-notice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(29, 78, 216, 0.07);
+  border: 1px solid rgba(29, 78, 216, 0.22);
+  color: var(--theme-ink, #1e3a8a);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+[data-theme="dark"] .pdet-notice {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.3);
+  color: #dbeafe;
+}
+
+.pdet-notice.is-warn {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(245, 158, 11, 0.28);
+  color: var(--theme-ink, #92400e);
+}
+
+[data-theme="dark"] .pdet-notice.is-warn {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(251, 191, 36, 0.3);
+  color: #fde68a;
+}
+
+/* ── Responsive ──────────────────────────────────────────────── */
+@media (max-width: 1080px) {
+  .pdet-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pdet-metric-alloc {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 760px) {
+  .pdet-hero {
+    padding: 16px 16px 18px;
+  }
+  .pdet-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pdet-metric-alloc {
+    grid-column: span 2;
+  }
+  .pdet-kpa-count-pill {
+    display: none;
+  }
+  .plan-detail-shell .plan-save-bar {
+    margin-right: 0;
+    margin-bottom: 58px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pdet-save-actions {
+    width: 100%;
+  }
+  .pdet-save-actions .btn {
+    flex: 1;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Executive Create / Clone Plan Modals & Owner Combobox Fix
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Ensure OwnerCombobox dropdown ALWAYS floats cleanly above sections */
+.plan-modal-section-owner {
+  position: relative;
+  z-index: 30;
+}
+
+.plan-modal-section-details {
+  position: relative;
+  z-index: 10;
+}
+
+.owner-combobox {
+  position: relative;
+  z-index: 40;
+}
+
+.owner-combobox-list {
+  z-index: 140 !important;
+  max-height: 256px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--theme-surface, #ffffff) !important;
+  border: 1px solid var(--theme-line, #cbd5e1);
+  box-shadow: 0 18px 40px -10px rgba(11, 22, 40, 0.28), 0 4px 12px rgba(11, 22, 40, 0.08);
+}
+
+[data-theme="dark"] .owner-combobox-list {
+  background: #0f1b2e !important;
+  border-color: rgba(148, 163, 184, 0.28);
+  box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.72);
+}
+
+.owner-combobox-item {
+  padding: 9px 11px;
+  border-radius: 9px;
+  transition: background 0.14s ease;
+}
+
+.owner-combobox-item:hover:not(:disabled),
+.owner-combobox-item.is-active {
+  background: var(--theme-raised, #eef4fb);
+}
+
+.owner-combobox-item.is-selected {
+  background: rgba(197, 18, 12, 0.08);
+}
+
+[data-theme="dark"] .owner-combobox-item.is-selected {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.owner-combobox-epf {
+  color: #102342;
+  background: rgba(16, 35, 66, 0.09);
+  border: 1px solid rgba(16, 35, 66, 0.12);
+}
+
+[data-theme="dark"] .owner-combobox-epf {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.28);
+}
+
+[data-theme="dark"] .owner-combobox-taken {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.2);
+}
+
+/* Live Plan Identity Preview Card */
+.plan-preview-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 18px;
+  border-radius: 12px;
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e1e8f0);
+  box-shadow: 0 4px 14px rgba(15, 31, 54, 0.04);
+}
+
+.plan-preview-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, #c5120c, #102342);
+}
+
+.plan-preview-avatar {
+  flex-shrink: 0;
+}
+
+.plan-preview-placeholder-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, rgba(16, 35, 66, 0.1), rgba(197, 18, 12, 0.1));
+  color: #102342;
+  border: 1px solid var(--theme-line, #dbe3ee);
+}
+
+[data-theme="dark"] .plan-preview-placeholder-icon {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.18), rgba(239, 68, 68, 0.16));
+  color: #cbd5e1;
+}
+
+.plan-preview-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-preview-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plan-preview-title-row strong {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--theme-ink, #1f334d);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.plan-preview-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(197, 18, 12, 0.1);
+  color: #b91c1c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .plan-preview-code {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+.plan-preview-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--theme-muted, #64748b);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.plan-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--theme-raised, #f1f5f9);
+  border: 1px solid var(--theme-line, #e2e8f0);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--theme-muted, #475569);
+}
+
+.plan-preview-chip.is-copy {
+  background: rgba(29, 78, 216, 0.1);
+  border-color: rgba(29, 78, 216, 0.24);
+  color: #1d4ed8;
+}
+
+[data-theme="dark"] .plan-preview-chip.is-copy {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.34);
+  color: #93c5fd;
+}
+
+/* Clone Mode Cards */
+.clone-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.clone-mode-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1.5px solid var(--theme-line, #dce3ec);
+  background: var(--theme-raised, #f8fafc);
+  color: var(--theme-ink, #1e293b);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.clone-mode-card:hover {
+  border-color: var(--theme-subtle, #94a3b8);
+}
+
+.clone-mode-card.is-active {
+  border-color: #c5120c;
+  background: rgba(197, 18, 12, 0.05);
+  box-shadow: 0 4px 12px -6px rgba(197, 18, 12, 0.35);
+}
+
+[data-theme="dark"] .clone-mode-card.is-active {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.clone-mode-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e2e8f0);
+  color: var(--theme-muted, #475569);
+}
+
+.clone-mode-card.is-active .clone-mode-icon {
+  background: #c5120c;
+  border-color: #c5120c;
+  color: #ffffff;
+}
+
+.clone-mode-card strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.clone-mode-card small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--theme-muted, #64748b);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+@media (max-width: 600px) {
+  .clone-mode-grid {
+    grid-template-columns: 1fr;
+  }
+}

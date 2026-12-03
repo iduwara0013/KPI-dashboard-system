@@ -34,7 +34,21 @@ export default function NotificationCenter({ user, paused, onOpen, locationKey }
   const [error, setError] = useState(null), [busy, setBusy] = useState(false), [working, setWorking] = useState(false);
   const mounted = useRef(false), ticket = useRef(0), list = useRef(null), inFlight = useRef(false), loadedCount = useRef(0), lastFetchAt = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; ticket.current++; }; }, []);
-  useEffect(() => { setAnchor(document.querySelector('.topbar-right')); }, [locationKey]);
+  useEffect(() => {
+    const findAnchor = () => document.querySelector('.topbar-right');
+    const found = findAnchor();
+    setAnchor(found);
+    if (found) return undefined;
+    const observer = new MutationObserver(() => {
+      const nextAnchor = findAnchor();
+      if (nextAnchor) {
+        setAnchor(nextAnchor);
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [locationKey]);
   const refresh = useCallback(async (before = null, quiet = false) => {
     const current = ++ticket.current;
     inFlight.current = true;

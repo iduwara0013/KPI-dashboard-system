@@ -77,12 +77,12 @@ test('member result links restore the correct workspace sidebar', () => {
 });
 
 
-test('planning navigation keeps history, allocations and results within authorized routes', () => {
+test('planning navigation keeps history and results within authorized routes', () => {
   const editor = { system_role: 'plan_editor' };
-  for (const page of ['overview', 'plans', 'history', 'allocations', 'results']) {
+  for (const page of ['overview', 'plans', 'history', 'results']) {
     assert.deepEqual(resolveWorkspace(`/planning/${page}`, editor), { workspace: 'planning', page });
   }
-  assert.deepEqual(resolveWorkspace('/planning/allocations', { ...employee, can_view_plans: true }), { error: 'forbidden' });
+  assert.deepEqual(resolveWorkspace('/planning/allocations', editor), { error: 'not_found' });
   assert.deepEqual(resolveWorkspace('/planning/results', employee), { error: 'forbidden' });
 });
 

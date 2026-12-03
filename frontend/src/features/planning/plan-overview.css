@@ -1,0 +1,484 @@
+/* CPSTL Plan Editor Overview — Executive Planning Command Center */
+.plan-ov {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Executive Hero Banner */
+.plan-ov-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 24px 28px;
+  background: linear-gradient(125deg, #0f1f36 0%, #183052 60%, #2a1826 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 3px solid #c5120c;
+  color: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  box-shadow: 0 12px 32px rgba(15, 31, 54, 0.14);
+}
+
+.plan-ov-hero::after {
+  content: '';
+  position: absolute;
+  right: -55px;
+  top: -65px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(197, 18, 12, 0.24) 0%, transparent 68%);
+  pointer-events: none;
+}
+
+.plan-ov-hero-copy {
+  position: relative;
+  z-index: 1;
+  min-width: 240px;
+}
+
+.plan-ov-hero-copy h1 {
+  margin: 7px 0 0;
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.plan-ov-hero-copy p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #bfd0e4;
+}
+
+.plan-ov-scope-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 11px;
+}
+
+.plan-ov-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e4eef9;
+}
+
+.plan-ov-hero-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+
+.plan-ov-year-select {
+  min-height: 39px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 31, 54, 0.72);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.plan-ov-year-select option {
+  background: #14243a;
+  color: #f4f8fd;
+}
+
+/* Plan Owner Bar Chart Row */
+.plan-ov-owner-row {
+  border: 0;
+  background: none;
+  width: calc(100% + 12px);
+  margin: -4px -6px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  text-align: left;
+  transition: background 0.14s;
+}
+
+.plan-ov-owner-row:hover {
+  background: var(--theme-raised, #f5f8fc);
+}
+
+.plan-ov-owner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.plan-ov-owner-ident {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.plan-ov-owner-ident > .avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 10px;
+}
+
+.plan-ov-owner-ident strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--theme-ink, #1f334d);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-ov-owner-metrics {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--theme-ink, #253852);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.plan-ov-owner-metrics small {
+  font-weight: 500;
+  color: var(--theme-muted, #76869c);
+  margin-left: 5px;
+}
+
+/* Active Plans Quick Deck Grid */
+.plan-ov-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px 15px;
+  border-bottom: 1px solid var(--theme-line, #e8edf4);
+}
+
+.plan-ov-deck-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 750;
+  color: var(--theme-ink, #1f334d);
+}
+
+.plan-ov-deck-head p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--theme-muted, #73839a);
+}
+
+.plan-ov-deck {
+  padding: 18px 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+  background: var(--theme-raised, #f7f9fc);
+}
+
+.plan-ov-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e1e8f0);
+  border-radius: 13px;
+  padding: 16px 17px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+
+.plan-ov-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: #10b981;
+}
+
+.plan-ov-card.is-draft::before {
+  background: #f59e0b;
+}
+
+.plan-ov-card:hover {
+  border-color: var(--theme-subtle, #b8c6d8);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(15, 31, 54, 0.07);
+}
+
+.plan-ov-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.plan-ov-card-owner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.plan-ov-card-owner > .avatar {
+  width: 38px;
+  height: 38px;
+  font-size: 13px;
+}
+
+.plan-ov-card-owner-copy {
+  min-width: 0;
+}
+
+.plan-ov-card-owner-copy strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--theme-ink, #1f334d);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-ov-card-owner-copy small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--theme-muted, #73839a);
+}
+
+.plan-ov-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--theme-ink, #2a3e58);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.plan-ov-card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--theme-raised, #f6f9fc);
+  border: 1px solid var(--theme-line, #e7edf5);
+  text-align: center;
+}
+
+.plan-ov-card-stats strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--theme-ink, #1f334d);
+}
+
+.plan-ov-card-stats small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--theme-muted, #7a8aa0);
+  margin-top: 1px;
+}
+
+.plan-ov-card-alloc {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.plan-ov-card-alloc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--theme-muted, #697b92);
+}
+
+.plan-ov-card-alloc-row strong {
+  color: var(--theme-ink, #1f334d);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-ov-card-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--theme-line, #edf2f7);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 1180px) {
+  .plan-ov-deck {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .plan-ov-hero {
+    padding: 18px 20px;
+  }
+  .plan-ov-deck {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+}
+
+/* Plans & History Directory */
+.plans-dir {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.plans-dir-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px 0;
+  border-bottom: 1px solid var(--theme-line, #e6ecf3);
+  background: var(--theme-raised, #f8fafd);
+}
+
+.plans-dir-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plans-dir-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--theme-muted, #62748c);
+  border-bottom: 2.5px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.14s, border-color 0.14s;
+}
+
+.plans-dir-tab:hover {
+  color: var(--theme-ink, #1f334d);
+}
+
+.plans-dir-tab.is-active {
+  color: var(--theme-red, #b91c1c);
+  border-bottom-color: #c5120c;
+}
+
+.plans-dir-tabs-bar > .people-dir-segmented {
+  margin-bottom: 10px;
+}
+
+.plans-table-title-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  color: inherit;
+  min-width: 220px;
+}
+
+.plans-table-title-btn strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--theme-ink, #1f334d);
+  line-height: 1.35;
+}
+
+.plans-table-title-btn:hover strong {
+  color: var(--theme-red, #b91c1c);
+}
+
+.plans-table-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: rgba(197, 18, 12, 0.09);
+  color: var(--theme-red, #b91c1c);
+}
+
+.plans-struct-cell strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--theme-ink, #233852);
+  white-space: nowrap;
+}
+
+.plans-struct-cell span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--theme-muted, #76869c);
+}
+
+.plans-alloc-cell {
+  min-width: 118px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.plans-alloc-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.plans-alloc-meta strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--theme-ink, #1f334d);
+}
+
+.plans-alloc-ok {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #059669;
+}
+
+html[data-theme="dark"] .plans-alloc-ok {
+  color: #6ee7b7;
+}
