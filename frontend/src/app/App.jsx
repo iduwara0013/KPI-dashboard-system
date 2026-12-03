@@ -1,6 +1,7 @@
 import useWorkspaceHistory from './useWorkspaceHistory.js';
 import { requestNavigation } from '../services/navigationGuard.js';
 import AdminOverview from '../features/admin/AdminOverview.jsx';
+import AuditLogView from '../features/admin/AuditLogView.jsx';
 import DepartmentsDirectory from '../features/admin/DepartmentsDirectory.jsx';
 import PeopleDirectory from '../features/admin/PeopleDirectory.jsx';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
@@ -288,8 +289,6 @@ function Workspace({ session, onSession, page, onPage }) {
         <div className="topbar-right">{page !== 'reporting' && <div className="global-search"><Search size={17} /><input ref={searchRef} value={query} onChange={e => { setQuery(e.target.value); onPage('people'); }} placeholder="Search people…" aria-label="Search people" /></div>}<button className="icon-button help-button" aria-label="Open setup guide" onClick={() => setModal({ kind: 'help' })}><CircleHelp size={20} /></button><span className="topbar-divider" /><ProfileAvatarButton session={session} onSession={onSession} small onUploaded={url => photoUpdated(session.id, url)} /></div>
       </header>
       <main id="main-content">
-        {!['overview', 'people', 'departments', 'reporting'].includes(page) && <div className="page-heading page-heading-compact"><div><h1>{page === 'access' ? 'Access' : 'Audit log'}</h1></div>
-        </div>}
         {loadError && <div className="load-error"><ErrorBox error={loadError} /><button className="btn btn-secondary" onClick={() => refresh().catch(() => {})}>Retry loading</button></div>}
         {loading ? <div className="content-loading"><LoaderCircle className="spin" /><p>Loading your organization…</p></div> : <>
           {page === 'overview' && (
@@ -375,14 +374,14 @@ function Workspace({ session, onSession, page, onPage }) {
             />
             {isSuperAdmin && <AccessView data={data} onManage={() => navigate('people')} />}
           </>}
-          {page === 'activity' && <section className="panel activity-panel"><div className="panel-heading"><div><h2>Audit log</h2><p>The latest {data.activity.length} recorded updates</p></div><Badge tone="mint">AUDIT HISTORY</Badge></div><ActivityList data={data} /></section>}
+          {page === 'activity' && <AuditLogView data={data} onNotify={notify} />}
           <footer className="workspace-footer"><span><span className="footer-dot" /> CPSTL Performance Management</span><span>Ceylon Petroleum Storage Terminals Limited</span></footer>
         </>}
       </main>
     </div>
     {modal?.kind === 'remove' && <RemoveRecordDialog record={modal.user || modal.department} department={!!modal.department}
       onClose={() => setModal(null)} onRemoved={saved} />}
-    {modal && modal.kind !== 'remove' && <Modal className={modal.kind === 'user' ? 'person-modal' : ''} title={modal.kind === 'user' ? (modal.user ? 'Edit person' : 'Add a person') : modal.kind === 'department' ? (modal.department ? 'Edit department' : 'Create a department') : 'Your organization setup guide'} subtitle={modal.kind === 'user' ? 'Connect a person to your organization and the right responsibilities.' : modal.kind === 'department' ? 'Give your team a name, a home and a clear identity.' : 'A few simple steps to build a connected organization.'} onClose={() => setModal(null)}>
+    {modal && modal.kind !== 'remove' && <Modal className={['user', 'department'].includes(modal.kind) ? 'person-modal' : ''} title={modal.kind === 'user' ? (modal.user ? 'Edit person' : 'Add a person') : modal.kind === 'department' ? (modal.department ? 'Edit department' : 'Create a department') : 'Your organization setup guide'} subtitle={modal.kind === 'user' ? 'Connect a person to your organization and the right responsibilities.' : modal.kind === 'department' ? 'Give your team a name, a home and a clear identity.' : 'A few simple steps to build a connected organization.'} onClose={() => setModal(null)}>
       {modal.kind === 'user' ? <UserForm user={modal.user} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} onPhotoUpdated={photoUpdated} /> : modal.kind === 'department' ? <DepartmentForm department={modal.department} onClose={() => setModal(null)} onSaved={saved} /> : <HelpContent onClose={() => setModal(null)} />}
     </Modal>}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
@@ -450,12 +449,6 @@ function RemoveRecordDialog({ record, department, onClose, onRemoved }) {
       </button>
     </div>
   </Modal>;
-}
-
-function ActivityList({ data }) {
-  if (!data.activity.length) return <Empty icon={Activity} title="Your history starts here" text="Changes to people and departments will appear here." />;
-  const labels = { 'user.created': 'Added a person', 'user.updated': 'Updated a person', 'department.created': 'Created a department', 'department.updated': 'Updated a department', 'workspace.initialized': 'Initialized the workspace' };
-  return <div className="activity-list">{data.activity.map(item => <div className="activity-item" key={item.id}><span className="activity-icon">{item.action.startsWith('department') ? <Building2 size={18} /> : item.action.startsWith('user') ? <Users size={18} /> : <CheckCircle2 size={18} />}</span><div><strong>{labels[item.action] || item.action}</strong><p>{item.subject}</p><small>By {item.actor_name || 'System'}</small></div><time>{new Date(item.created_at.replace(' ', 'T') + (item.created_at.includes('Z') ? '' : 'Z')).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time></div>)}</div>;
 }
 
 function AccessView({ data, onManage }) {
@@ -710,7 +703,102 @@ function DepartmentForm({ department, onClose, onSaved }) {
     catch (err) { setError(err); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={submit}><div className="modal-body"><ErrorBox error={error} /><div className="form-grid"><Field label="Department name" required><input value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Human Resources" maxLength={120} required /></Field><Field label="Department code" required hint="A unique short code. Letters, numbers and hyphens."><input value={form.code} onChange={e => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))} maxLength={20} placeholder="e.g. HR" required /></Field></div><Field label="Description"><textarea rows={3} value={form.description || ''} onChange={e => set('description', e.target.value)} maxLength={500} placeholder="What does this team look after?" /></Field><div className="form-grid"><Field label="Department color"><div className="color-options">{colors.map(color => <button className={form.color === color ? 'color-option chosen' : 'color-option'} key={color} type="button" style={{ background: color }} onClick={() => set('color', color)} aria-label={`Choose color ${color}`} aria-pressed={form.color === color}>{form.color === color && <Check size={17} />}</button>)}</div></Field><Field label="Status"><select value={String(form.is_active)} onChange={e => set('is_active', e.target.value === 'true')}><option value="true">Active</option><option value="false">Archived</option></select></Field></div><div className="form-note"><Network size={17} /><span>Assign the HOF, managers and employees from their person profiles. A department must have no memberships before it can be archived.</span></div></div><div className="modal-footer"><button className="btn btn-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? <LoaderCircle className="spin" size={16} /> : <Check size={17} />}{department ? 'Save changes' : 'Create department'}</button></div></form>;
+  const accent = form.color || colors[0];
+  return (
+    <form onSubmit={submit} className="person-form">
+      <div className="modal-body person-modal-body">
+        <ErrorBox error={error} />
+
+        {/* Live Identity Preview */}
+        <div className="dept-preview-card" style={{ '--dept-accent': accent }}>
+          <span className="dept-preview-icon" style={{ color: accent, background: `${accent}18` }}>
+            <Building2 size={22} />
+          </span>
+          <div className="dept-preview-copy">
+            <div className="dept-preview-title">
+              <strong>{form.name.trim() || 'Department name preview'}</strong>
+              <span className="pdir-epf">{form.code.trim() || 'CODE'}</span>
+            </div>
+            <p>{form.description?.trim() || 'Team scope and description will appear here.'}</p>
+          </div>
+          <span className={`pdir-status ${form.is_active ? 'is-active' : 'is-inactive'}`}>
+            <span className="pdir-status-dot" />
+            {form.is_active ? 'Active' : 'Archived'}
+          </span>
+        </div>
+
+        {/* Section 1: Department Identity */}
+        <section className="person-form-section">
+          <div className="person-form-section-head">
+            <span className="person-form-step">01</span>
+            <div>
+              <h3>Department identity</h3>
+              <p>Set the official name, short code and scope for this department.</p>
+            </div>
+          </div>
+          <div className="form-grid">
+            <Field label="Department name" required>
+              <input value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Human Resources" maxLength={120} required />
+            </Field>
+            <Field label="Department code" required hint="Unique short code. Letters, numbers and hyphens.">
+              <input value={form.code} onChange={e => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))} maxLength={20} placeholder="e.g. HR or FN-30" required />
+            </Field>
+          </div>
+          <Field label="Description (optional)">
+            <textarea rows={3} value={form.description || ''} onChange={e => set('description', e.target.value)} maxLength={500} placeholder="What does this team look after?" />
+          </Field>
+        </section>
+
+        {/* Section 2: Appearance & Status */}
+        <section className="person-form-section">
+          <div className="person-form-section-head">
+            <span className="person-form-step">02</span>
+            <div>
+              <h3>Color accent &amp; status</h3>
+              <p>Used on directory cards, charts and reporting maps.</p>
+            </div>
+          </div>
+          <div className="form-grid">
+            <Field label="Department color">
+              <div className="color-options">
+                {colors.map(color => (
+                  <button
+                    className={form.color === color ? 'color-option chosen' : 'color-option'}
+                    key={color}
+                    type="button"
+                    style={{ background: color }}
+                    onClick={() => set('color', color)}
+                    aria-label={`Choose color ${color}`}
+                    aria-pressed={form.color === color}
+                  >
+                    {form.color === color && <Check size={17} />}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label="Status">
+              <select value={String(form.is_active)} onChange={e => set('is_active', e.target.value === 'true')}>
+                <option value="true">Active</option>
+                <option value="false">Archived</option>
+              </select>
+            </Field>
+          </div>
+        </section>
+
+        <div className="form-note">
+          <Network size={16} />
+          <span>Assign the HOF, managers and employees from their person profiles. A department must have no memberships before it can be archived.</span>
+        </div>
+      </div>
+      <div className="modal-footer">
+        <button className="btn btn-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy}>
+          {busy ? <LoaderCircle className="spin" size={16} /> : <Check size={17} />}
+          {department ? 'Save changes' : 'Create department'}
+        </button>
+      </div>
+    </form>
+  );
 }
 
 function HelpContent({ onClose }) {

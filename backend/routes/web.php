@@ -166,6 +166,7 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
     });
     Route::middleware(['auth', RequireAdminAccess::class])->prefix('admin')->group(function () {
         Route::get('/workspace', [AdminController::class, 'workspace']);
+        Route::get('/activity', [AdminController::class, 'activity']);
         Route::patch('/access-matrix/{user}', [AdminController::class, 'toggleAccessMatrix'])->whereNumber('user');
         Route::put('/departments/{department}/reporting', [AdminController::class, 'saveDepartmentReporting'])->whereNumber('department');
         Route::post('/users', [AdminController::class, 'saveUser']);

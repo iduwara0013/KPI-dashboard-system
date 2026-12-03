@@ -105,6 +105,107 @@ class AdminController extends Controller
         ]);
     }
 
+    public function activity(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        $isSuperAdmin = RequireAdminAccess::isSuperAdmin($actor);
+
+        $data = $request->validate([
+            'range' => ['nullable', Rule::in(['all', 'today', '7d', '30d', '90d', 'custom'])],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'q' => ['nullable', 'string', 'max:120'],
+            'actor' => ['nullable', 'string', 'max:120'],
+            'before_id' => ['nullable', 'integer', 'min:1'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:5000'],
+        ]);
+
+        $range = $data['range'] ?? 'all';
+        $limit = (int) ($data['limit'] ?? 60);
+        $base = DB::table('admin_activity')
+            ->leftJoin('users', 'users.id', '=', 'admin_activity.actor_id');
+
+        if (! $isSuperAdmin) {
+            $base->where('admin_activity.actor_id', $actor->id);
+        }
+
+        $totalAll = (clone $base)->count();
+        $actors = (clone $base)
+            ->selectRaw("COALESCE(users.name, 'System') as actor_name")
+            ->distinct()
+            ->orderBy('actor_name')
+            ->pluck('actor_name')
+            ->values()
+            ->all();
+
+        $filtered = clone $base;
+        $now = now();
+        if ($range === 'today') {
+            $filtered->where('admin_activity.created_at', '>=', $now->copy()->startOfDay());
+        } elseif ($range === '7d') {
+            $filtered->where('admin_activity.created_at', '>=', $now->copy()->subDays(7)->startOfDay());
+        } elseif ($range === '30d') {
+            $filtered->where('admin_activity.created_at', '>=', $now->copy()->subDays(30)->startOfDay());
+        } elseif ($range === '90d') {
+            $filtered->where('admin_activity.created_at', '>=', $now->copy()->subDays(90)->startOfDay());
+        } elseif ($range === 'custom') {
+            if (! empty($data['from'])) {
+                $filtered->where('admin_activity.created_at', '>=', $data['from'].' 00:00:00');
+            }
+            if (! empty($data['to'])) {
+                $filtered->where('admin_activity.created_at', '<=', $data['to'].' 23:59:59');
+            }
+        }
+
+        if (! empty($data['actor']) && $data['actor'] !== 'all') {
+            if ($data['actor'] === 'System') {
+                $filtered->whereNull('admin_activity.actor_id');
+            } else {
+                $filtered->where('users.name', $data['actor']);
+            }
+        }
+
+        if (! empty($data['q'])) {
+            $like = '%'.strtolower(trim($data['q'])).'%';
+            $filtered->where(function ($sub) use ($like) {
+                $sub->whereRaw('LOWER(admin_activity.action) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(admin_activity.subject) LIKE ?', [$like])
+                    ->orWhereRaw("LOWER(COALESCE(users.name, 'system')) LIKE ?", [$like]);
+            });
+        }
+
+        $totalMatching = (clone $filtered)->count();
+
+        if (! empty($data['before_id'])) {
+            $filtered->where('admin_activity.id', '<', (int) $data['before_id']);
+        }
+
+        $rows = $filtered
+            ->select(
+                'admin_activity.id',
+                'admin_activity.action',
+                'admin_activity.subject',
+                'admin_activity.created_at',
+                'users.name as actor_name',
+            )
+            ->orderByDesc('admin_activity.id')
+            ->limit($limit + 1)
+            ->get();
+
+        $hasMore = $rows->count() > $limit;
+        $items = $hasMore ? $rows->slice(0, $limit)->values() : $rows->values();
+        $nextBeforeId = $hasMore && $items->isNotEmpty() ? (int) $items->last()->id : null;
+
+        return response()->json([
+            'items' => $items,
+            'total_all' => $totalAll,
+            'total_matching' => $totalMatching,
+            'has_more' => $hasMore,
+            'next_before_id' => $nextBeforeId,
+            'actors' => $actors,
+        ]);
+    }
+
     public function toggleAccessMatrix(Request $request, int $user): JsonResponse
     {
         $actor = $request->user();

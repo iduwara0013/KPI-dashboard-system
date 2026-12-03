@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Check, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, Lock, Search,
-  ShieldCheck, SlidersHorizontal,
+  Building2, Check, ChevronLeft, ChevronRight, LoaderCircle, Lock, Search,
+  ShieldCheck, X,
 } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Avatar, Empty, ErrorBox } from '../../components/ui.jsx';
@@ -27,13 +27,25 @@ const FEATURE_COLUMNS = [
 ];
 
 const ALL_COLUMNS = [...ROLE_COLUMNS, ...FEATURE_COLUMNS];
-const PAGE_SIZE = 12;
 const same = (a, b) => String(a) === String(b);
+
+function buildPageNumbers(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+  const pages = new Set([0, total - 1, current, current - 1, current + 1]);
+  const sorted = [...pages].filter(p => p >= 0 && p < total).sort((a, b) => a - b);
+  const out = [];
+  sorted.forEach((p, idx) => {
+    if (idx > 0 && p - sorted[idx - 1] > 1) out.push('ellipsis');
+    out.push(p);
+  });
+  return out;
+}
 
 export default function AccessMatrix({ data, session, isSuperAdmin, scopedDepartments, onRowUpdated, onNotify }) {
   const [query, setQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [pageSize, setPageSize] = useState(25);
   const [page, setPage] = useState(0);
   const [busyCells, setBusyCells] = useState({});
   const [error, setError] = useState(null);
@@ -42,7 +54,7 @@ export default function AccessMatrix({ data, session, isSuperAdmin, scopedDepart
 
   const deptById = useMemo(
     () => new Map(data.departments.map(d => [Number(d.id), d])),
-    [data.departments]
+    [data.departments],
   );
 
   const membershipsByUser = useMemo(() => {
@@ -61,9 +73,6 @@ export default function AccessMatrix({ data, session, isSuperAdmin, scopedDepart
       const uid = Number(user.id);
       const userAccess = accessMap[uid] || {};
       const userMemberships = membershipsByUser.get(uid) || [];
-      if (q && ![user.name, user.employee_number, user.designation, user.email].some(v => String(v || '').toLowerCase().includes(q))) {
-        return false;
-      }
       if (deptFilter !== 'all' && !userMemberships.some(m => same(m.department_id, deptFilter))) {
         return false;
       }
@@ -71,15 +80,27 @@ export default function AccessMatrix({ data, session, isSuperAdmin, scopedDepart
       if (roleFilter === 'plan_editor' && !userAccess.plan_editor) return false;
       if (roleFilter === 'leaders' && !userAccess.hof && !userAccess.manager) return false;
       if (roleFilter === 'admins' && !userAccess.super_admin && !userAccess.dept_admin) return false;
-      return true;
+      if (!q) return true;
+      const deptNames = userMemberships.map(m => deptById.get(Number(m.department_id))?.name || '').join(' ');
+      return [user.name, user.employee_number, user.designation, user.email, deptNames]
+        .some(v => String(v || '').toLowerCase().includes(q));
     });
-  }, [data.users, accessMap, membershipsByUser, query, deptFilter, roleFilter]);
+  }, [data.users, accessMap, membershipsByUser, deptById, query, deptFilter, roleFilter]);
 
-  useEffect(() => { setPage(0); }, [query, deptFilter, roleFilter, filteredUsers.length]);
+  useEffect(() => { setPage(0); }, [query, deptFilter, roleFilter, pageSize, filteredUsers.length]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
   const safePage = Math.min(page, totalPages - 1);
-  const pageUsers = filteredUsers.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  const start = safePage * pageSize;
+  const pageUsers = filteredUsers.slice(start, start + pageSize);
+  const pageNumbers = buildPageNumbers(safePage, totalPages);
+  const hasFilters = Boolean(query.trim()) || deptFilter !== 'all' || roleFilter !== 'all';
+
+  function resetFilters() {
+    setQuery('');
+    setDeptFilter('all');
+    setRoleFilter('all');
+  }
 
   function isCellLocked(user, col) {
     if (!user.is_active) return 'Inactive account';
@@ -139,155 +160,237 @@ export default function AccessMatrix({ data, session, isSuperAdmin, scopedDepart
   }
 
   return (
-    <section className="panel access-matrix-panel">
-      <div className="panel-heading">
-        <div>
-          <h2><ShieldCheck size={19} /> User Role &amp; Feature Access Matrix</h2>
+    <div className="access-dir">
+      {/* Executive CPSTL Hero Banner */}
+      <section className="access-dir-hero" aria-label="Access and roles header">
+        <div className="access-dir-hero-copy">
+          <div className="people-dir-eyebrow">
+            <ShieldCheck size={13} /> Access Control &amp; Permissions
+          </div>
+          <h1>Access &amp; Roles</h1>
           <p>
             Tick or untick any role or feature to grant or revoke access immediately — no confirmation needed.
             {!isSuperAdmin && ' Scoped to your assigned department; Super Admin, Dept Admin and MD columns are locked.'}
           </p>
         </div>
-      </div>
-
-      <div className="matrix-toolbar">
-        <label className="matrix-search">
-          <Search size={16} />
-          <input
-            type="search"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Search by name, EPF or designation…"
-            aria-label="Search users in access matrix"
-          />
-        </label>
-        <div className="matrix-filters">
-          {(isSuperAdmin || scopedDepartments.length > 1) && (
-            <label className="filter-select">
-              <SlidersHorizontal size={15} />
-              <select aria-label="Filter matrix by department" value={deptFilter} onChange={e => setDeptFilter(e.target.value)}>
-                <option value="all">All departments</option>
-                {scopedDepartments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <ChevronDown size={13} />
-            </label>
-          )}
-          <label className="filter-select">
-            <select aria-label="Filter matrix by role" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>
-              <option value="all">All users ({data.users.length})</option>
-              <option value="active">Active only</option>
-              <option value="plan_editor">Plan Editors</option>
-              <option value="leaders">HOF &amp; Managers</option>
-              {isSuperAdmin && <option value="admins">Admins</option>}
-            </select>
-            <ChevronDown size={13} />
-          </label>
+        <div className="access-hero-legend" aria-hidden="true">
+          <span className="access-legend-chip">
+            <span className="access-legend-box is-role"><Check size={11} strokeWidth={3} /></span>
+            Workspace Role
+          </span>
+          <span className="access-legend-chip">
+            <span className="access-legend-box is-feature"><Check size={11} strokeWidth={3} /></span>
+            Feature Access
+          </span>
         </div>
-      </div>
+      </section>
 
-      {error && <div className="matrix-error-wrap"><ErrorBox error={error} /></div>}
-
-      {!pageUsers.length ? (
-        <Empty title="No matching users" text="Try another search term or department filter." />
-      ) : (
-        <>
-          <div className="matrix-scroll">
-            <table className="matrix-table">
-              <thead>
-                <tr className="matrix-group-row">
-                  <th className="matrix-sticky-col" rowSpan={2}>User</th>
-                  <th colSpan={ROLE_COLUMNS.length} className="matrix-group-roles">Roles</th>
-                  <th colSpan={FEATURE_COLUMNS.length} className="matrix-group-features">Feature Access</th>
-                </tr>
-                <tr className="matrix-col-row">
-                  {ALL_COLUMNS.map(col => (
-                    <th key={col.key} className={col.superOnly ? 'matrix-col-super' : ''}>
-                      <span>{col.short}</span>
-                      {!isSuperAdmin && col.superOnly && <Lock size={11} className="matrix-col-lock" aria-hidden="true" />}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {pageUsers.map((user, idx) => {
-                  const uid = Number(user.id);
-                  const userAccess = accessMap[uid] || {};
-                  const userMemberships = membershipsByUser.get(uid) || [];
-                  const deptLabel = userMemberships
-                    .map(m => deptById.get(Number(m.department_id))?.code || deptById.get(Number(m.department_id))?.name)
-                    .filter(Boolean)
-                    .join(', ');
-
-                  return (
-                    <tr key={uid} className={!user.is_active ? 'matrix-row-inactive' : ''}>
-                      <td className="matrix-sticky-col">
-                        <div className="matrix-user-cell">
-                          <Avatar name={user.name} src={user.avatar_url} index={idx} small />
-                          <div className="matrix-user-meta">
-                            <strong>{user.name}{same(uid, session.id) && <span className="matrix-me-tag">You</span>}</strong>
-                            <small>
-                              {user.employee_number || '—'}
-                              {deptLabel ? ` · ${deptLabel}` : ''}
-                              {!user.is_active && ' · Inactive'}
-                            </small>
-                          </div>
-                        </div>
-                      </td>
-                      {ALL_COLUMNS.map(col => {
-                        const cellId = `${uid}:${col.key}`;
-                        const checked = Boolean(userAccess[col.key]);
-                        const saving = Boolean(busyCells[cellId]);
-                        const lockedReason = isCellLocked(user, col);
-                        const isFeature = FEATURE_COLUMNS.some(f => f.key === col.key);
-
-                        return (
-                          <td key={col.key} className={`matrix-tick-cell ${isFeature ? 'matrix-feature-cell' : ''}`}>
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={checked}
-                              aria-label={`${col.label} for ${user.name}`}
-                              title={lockedReason || `${checked ? 'Disable' : 'Enable'} ${col.label} for ${user.name}`}
-                              disabled={Boolean(lockedReason) || saving}
-                              className={`matrix-tick ${checked ? 'is-checked' : ''} ${isFeature ? 'is-feature' : ''} ${lockedReason ? 'is-locked' : ''}`}
-                              onClick={() => toggleCell(user, col)}
-                            >
-                              {saving ? (
-                                <LoaderCircle size={13} className="spin" />
-                              ) : lockedReason && !checked ? (
-                                <Lock size={11} />
-                              ) : checked ? (
-                                <Check size={13} strokeWidth={3} />
-                              ) : null}
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="table-footer">
-            <span>
-              {filteredUsers.length
-                ? `${safePage * PAGE_SIZE + 1}–${Math.min((safePage + 1) * PAGE_SIZE, filteredUsers.length)}`
-                : '0'} of {filteredUsers.length} users
-            </span>
-            <div className="pagination">
-              <button className="icon-button" aria-label="Previous matrix page" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
-                <ChevronLeft size={17} />
-              </button>
-              <span>Page {safePage + 1} of {totalPages}</span>
-              <button className="icon-button" aria-label="Next matrix page" disabled={safePage >= totalPages - 1} onClick={() => setPage(safePage + 1)}>
-                <ChevronRight size={17} />
-              </button>
+      {/* Main Matrix Card */}
+      <section className="people-dir-card access-matrix-panel">
+        <div className="people-dir-toolbar">
+          <div className="people-dir-toolbar-row">
+            <div className="people-dir-search">
+              <Search size={16} className="people-dir-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+                placeholder="Search by name, EPF, designation, or department…"
+                aria-label="Search users in access matrix"
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="people-dir-search-clear"
+                  aria-label="Clear search"
+                  onClick={() => setQuery('')}
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
+
+            <div className="people-dir-segmented" role="group" aria-label="Filter users by role">
+              <button type="button" className={roleFilter === 'all' ? 'is-active' : ''} onClick={() => setRoleFilter('all')}>
+                All
+              </button>
+              <button type="button" className={roleFilter === 'active' ? 'is-active' : ''} onClick={() => setRoleFilter('active')}>
+                Active
+              </button>
+              <button type="button" className={roleFilter === 'leaders' ? 'is-active' : ''} onClick={() => setRoleFilter('leaders')}>
+                HOF &amp; Mgr
+              </button>
+              <button type="button" className={roleFilter === 'plan_editor' ? 'is-active' : ''} onClick={() => setRoleFilter('plan_editor')}>
+                Plan Editors
+              </button>
+              {isSuperAdmin && (
+                <button type="button" className={roleFilter === 'admins' ? 'is-active' : ''} onClick={() => setRoleFilter('admins')}>
+                  Admins
+                </button>
+              )}
+            </div>
+
+            {(isSuperAdmin || scopedDepartments.length > 1) && (
+              <label className="people-dir-select">
+                <Building2 size={14} aria-hidden="true" />
+                <select aria-label="Filter matrix by department" value={deptFilter} onChange={e => setDeptFilter(e.target.value)}>
+                  <option value="all">All departments</option>
+                  {scopedDepartments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </label>
+            )}
+
+            {hasFilters && (
+              <button type="button" className="people-dir-reset" onClick={resetFilters}>
+                Reset ({filteredUsers.length})
+              </button>
+            )}
           </div>
-        </>
-      )}
-    </section>
+        </div>
+
+        {error && <div className="matrix-error-wrap"><ErrorBox error={error} /></div>}
+
+        {!pageUsers.length ? (
+          <Empty
+            title="No matching users"
+            text="Try another search term, role filter, or department."
+            action={hasFilters ? <button type="button" className="btn btn-secondary" onClick={resetFilters}>Reset filters</button> : null}
+          />
+        ) : (
+          <>
+            <div className="matrix-scroll">
+              <table className="matrix-table">
+                <thead>
+                  <tr className="matrix-group-row">
+                    <th className="matrix-sticky-col" rowSpan={2}>User</th>
+                    <th colSpan={ROLE_COLUMNS.length} className="matrix-group-roles">Roles</th>
+                    <th colSpan={FEATURE_COLUMNS.length} className="matrix-group-features">Feature Access</th>
+                  </tr>
+                  <tr className="matrix-col-row">
+                    {ALL_COLUMNS.map(col => (
+                      <th key={col.key} className={col.superOnly ? 'matrix-col-super' : ''}>
+                        <span>{col.short}</span>
+                        {!isSuperAdmin && col.superOnly && <Lock size={11} className="matrix-col-lock" aria-hidden="true" />}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageUsers.map((user, idx) => {
+                    const uid = Number(user.id);
+                    const userAccess = accessMap[uid] || {};
+                    const userMemberships = membershipsByUser.get(uid) || [];
+                    const deptLabel = userMemberships
+                      .map(m => deptById.get(Number(m.department_id))?.code || deptById.get(Number(m.department_id))?.name)
+                      .filter(Boolean)
+                      .join(', ');
+
+                    return (
+                      <tr key={uid} className={!user.is_active ? 'matrix-row-inactive' : ''}>
+                        <td className="matrix-sticky-col">
+                          <div className="matrix-user-cell">
+                            <Avatar name={user.name} src={user.avatar_url} index={start + idx} small />
+                            <div className="matrix-user-meta">
+                              <strong>{user.name}{same(uid, session.id) && <span className="matrix-me-tag">You</span>}</strong>
+                              <small>
+                                {user.employee_number && <span className="matrix-epf-chip">{user.employee_number}</span>}
+                                {deptLabel && <span>{deptLabel}</span>}
+                                {!user.is_active && <span>· Inactive</span>}
+                              </small>
+                            </div>
+                          </div>
+                        </td>
+                        {ALL_COLUMNS.map(col => {
+                          const cellId = `${uid}:${col.key}`;
+                          const checked = Boolean(userAccess[col.key]);
+                          const saving = Boolean(busyCells[cellId]);
+                          const lockedReason = isCellLocked(user, col);
+                          const isFeature = FEATURE_COLUMNS.some(f => f.key === col.key);
+
+                          return (
+                            <td key={col.key} className={`matrix-tick-cell ${isFeature ? 'matrix-feature-cell' : ''}`}>
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={checked}
+                                aria-label={`${col.label} for ${user.name}`}
+                                title={lockedReason || `${checked ? 'Disable' : 'Enable'} ${col.label} for ${user.name}`}
+                                disabled={Boolean(lockedReason) || saving}
+                                className={`matrix-tick ${checked ? 'is-checked' : ''} ${isFeature ? 'is-feature' : ''} ${lockedReason ? 'is-locked' : ''}`}
+                                onClick={() => toggleCell(user, col)}
+                              >
+                                {saving ? (
+                                  <LoaderCircle size={13} className="spin" />
+                                ) : lockedReason && !checked ? (
+                                  <Lock size={11} />
+                                ) : checked ? (
+                                  <Check size={13} strokeWidth={3} />
+                                ) : null}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pro Pagination Footer */}
+            <div className="people-dir-footer">
+              <div className="people-dir-footer-left">
+                <span>
+                  {filteredUsers.length
+                    ? `Showing ${(start + 1).toLocaleString()}–${Math.min(start + pageSize, filteredUsers.length).toLocaleString()} of ${filteredUsers.length.toLocaleString()} users`
+                    : '0 users'}
+                </span>
+                <label className="people-dir-pagesize">
+                  <span>Per page</span>
+                  <select value={pageSize} onChange={e => setPageSize(Number(e.target.value))}>
+                    <option value={15}>15</option>
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                  </select>
+                </label>
+              </div>
+              <nav className="people-dir-pages" aria-label="Access matrix pagination">
+                <button
+                  type="button"
+                  className="people-dir-page-btn"
+                  aria-label="Previous matrix page"
+                  disabled={safePage === 0}
+                  onClick={() => setPage(safePage - 1)}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                {pageNumbers.map((item, idx) => item === 'ellipsis' ? (
+                  <span className="people-dir-ellipsis" key={`e-${idx}`}>…</span>
+                ) : (
+                  <button
+                    type="button"
+                    key={item}
+                    className={`people-dir-page-btn ${item === safePage ? 'is-current' : ''}`}
+                    aria-current={item === safePage ? 'page' : undefined}
+                    onClick={() => setPage(item)}
+                  >
+                    {item + 1}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="people-dir-page-btn"
+                  aria-label="Next matrix page"
+                  disabled={safePage >= totalPages - 1}
+                  onClick={() => setPage(safePage + 1)}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </nav>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
