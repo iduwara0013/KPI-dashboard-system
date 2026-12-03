@@ -1,0 +1,591 @@
+/* CPSTL Admin Overview — Executive Bento Grid Dashboard */
+.bento-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-bottom: 10px;
+}
+
+/* Executive Hero Banner */
+.bento-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 26px 28px;
+  background: linear-gradient(125deg, #0f1f36 0%, #183052 60%, #2a1826 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 3px solid #c5120c;
+  color: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  box-shadow: 0 12px 32px rgba(15, 31, 54, 0.14);
+}
+
+.bento-hero::after {
+  content: '';
+  position: absolute;
+  right: -60px;
+  top: -70px;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(197, 18, 12, 0.24) 0%, transparent 68%);
+  pointer-events: none;
+}
+
+.bento-hero-copy {
+  position: relative;
+  z-index: 1;
+  min-width: 240px;
+}
+
+.bento-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #f4b4ae;
+}
+
+.bento-hero-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f05a4f;
+  box-shadow: 0 0 10px rgba(240, 90, 79, 0.85);
+}
+
+.bento-hero-copy h1 {
+  margin: 8px 0 0;
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+  font-size: clamp(22px, 2.3vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.6px;
+  line-height: 1.2;
+  color: #ffffff;
+}
+
+.bento-hero-copy p {
+  margin: 7px 0 0;
+  font-size: 13.5px;
+  color: #bfd0e4;
+  line-height: 1.6;
+}
+
+.bento-hero-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.bento-hero-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 39px;
+  padding: 9px 15px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.09);
+  color: #f3f7fc;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+}
+
+.bento-hero-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.bento-hero-btn.is-active {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.bento-hero-btn.is-primary {
+  background: #c5120c;
+  border-color: #c5120c;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(197, 18, 12, 0.35);
+}
+
+.bento-hero-btn.is-primary:hover {
+  background: #a80f0a;
+  border-color: #a80f0a;
+}
+
+/* Optional Embedded Org Chart Drawer Panel */
+.bento-org-panel {
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e1e8f0);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 4px 18px rgba(22, 36, 59, 0.04);
+}
+
+.bento-org-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--theme-line, #e8edf4);
+}
+
+.bento-org-header strong {
+  font-size: 14px;
+  color: var(--theme-ink, #1f334d);
+}
+
+.bento-org-body {
+  padding: 16px;
+}
+
+/* Row 1: 4 Upgraded KPI Cards */
+.bento-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.bento-kpi {
+  text-align: left;
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e1e8f0);
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 2px 10px rgba(22, 36, 59, 0.03);
+  transition: border-color 0.16s, transform 0.16s, box-shadow 0.16s;
+}
+
+.bento-kpi:hover {
+  border-color: var(--theme-subtle, #b8c6d8);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(22, 36, 59, 0.06);
+}
+
+.bento-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--theme-muted, #65768e);
+}
+
+.bento-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bento-pill.is-green { background: rgba(16, 185, 129, 0.14); color: #059669; }
+.bento-pill.is-blue { background: rgba(14, 165, 233, 0.14); color: #0284c7; }
+.bento-pill.is-purple { background: rgba(124, 58, 237, 0.13); color: #6d28d9; }
+.bento-pill.is-amber { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+
+html[data-theme="dark"] .bento-pill.is-green { color: #6ee7b7; }
+html[data-theme="dark"] .bento-pill.is-blue { color: #7dd3fc; }
+html[data-theme="dark"] .bento-pill.is-purple { color: #c4b5fd; }
+html[data-theme="dark"] .bento-pill.is-amber { color: #fcd34d; }
+
+.bento-kpi-value {
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -1.1px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--theme-ink, #1d3049);
+}
+
+.bento-kpi-value.is-amber { color: #c26d0b; }
+html[data-theme="dark"] .bento-kpi-value.is-amber { color: #fbbf24; }
+
+.bento-kpi-value > small {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--theme-muted, #7b8ba1);
+  margin-left: 4px;
+}
+
+.bento-progress {
+  height: 6px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--theme-raised, #edf2f7);
+  overflow: hidden;
+}
+
+.bento-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bento-progress > span.is-green { background: #10b981; }
+.bento-progress > span.is-blue { background: #0ea5e9; }
+.bento-progress > span.is-purple { background: #7c3aed; }
+.bento-progress > span.is-amber { background: #f59e0b; }
+
+.bento-kpi-foot {
+  font-size: 12px;
+  color: var(--theme-muted, #708096);
+  line-height: 1.45;
+}
+
+/* Row 2 & Row 3: 12-Column Asymmetric Bento Rows (7 + 5) */
+.bento-row {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 20px;
+}
+
+.bento-card {
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e1e8f0);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 2px 10px rgba(22, 36, 59, 0.03);
+}
+
+.bento-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid var(--theme-line, #edf2f7);
+}
+
+.bento-card-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.25px;
+  color: var(--theme-ink, #1f334d);
+}
+
+.bento-card-head p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--theme-muted, #73839a);
+}
+
+.bento-card-body {
+  padding: 18px 22px 20px;
+  flex: 1;
+}
+
+/* Horizontal Bar Chart */
+.bento-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.bento-bar-row {
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 8px;
+  width: calc(100% + 12px);
+  text-align: left;
+  transition: background 0.14s;
+}
+
+.bento-bar-row:hover {
+  background: var(--theme-raised, #f5f8fc);
+}
+
+.bento-bar-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.bento-bar-label {
+  font-weight: 600;
+  color: var(--theme-ink, #253852);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bento-bar-count {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--theme-ink, #1f334d);
+  flex-shrink: 0;
+}
+
+.bento-bar-count > small {
+  font-weight: 500;
+  color: var(--theme-muted, #7d8ca1);
+  margin-left: 5px;
+}
+
+.bento-bar-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--theme-raised, #edf2f7);
+  overflow: hidden;
+}
+
+.bento-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  min-width: 6px;
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Donut Role Breakdown Card */
+.bento-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 6px 0 12px;
+}
+
+.bento-donut-svg {
+  width: 142px;
+  height: 142px;
+  flex-shrink: 0;
+}
+
+.bento-donut-center-num {
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+  font-size: 19px;
+  font-weight: 800;
+  fill: var(--theme-ink, #1f334d);
+}
+
+.bento-donut-center-sub {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  fill: var(--theme-muted, #7a8aa0);
+}
+
+.bento-legend {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.bento-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.bento-legend-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--theme-muted, #5c6e86);
+  min-width: 0;
+}
+
+.bento-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.bento-legend-item strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--theme-ink, #1f334d);
+}
+
+.bento-card-foot {
+  padding: 13px 22px;
+  border-top: 1px solid var(--theme-line, #edf2f7);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--theme-muted, #73839a);
+  background: var(--theme-raised, #fafbfd);
+}
+
+/* Departments Snapshot List */
+.bento-dept-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.bento-dept-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 22px;
+  border-bottom: 1px solid var(--theme-line, #eff3f8);
+  transition: background 0.14s;
+}
+
+.bento-dept-item:last-child {
+  border-bottom: 0;
+}
+
+.bento-dept-item:hover {
+  background: var(--theme-raised, #f8fafd);
+}
+
+.bento-dept-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.bento-dept-code {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  flex-shrink: 0;
+}
+
+.bento-dept-info {
+  min-width: 0;
+}
+
+.bento-dept-info strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--theme-ink, #20344e);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bento-dept-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--theme-muted, #718198);
+}
+
+.bento-dept-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Recent Audit Timeline */
+.bento-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.bento-timeline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.bento-timeline-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.bento-timeline-dot.is-dept { background: #0ea5e9; }
+.bento-timeline-dot.is-user { background: #10b981; }
+.bento-timeline-dot.is-other { background: #c5120c; }
+
+.bento-timeline-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.bento-timeline-copy strong {
+  color: var(--theme-ink, #1f334d);
+  font-weight: 650;
+}
+
+.bento-timeline-copy p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--theme-muted, #5d6f87);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bento-timeline-copy small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--theme-subtle, #8897ac);
+}
+
+@media (max-width: 1120px) {
+  .bento-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bento-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .bento-hero {
+    padding: 20px;
+  }
+  .bento-kpis {
+    grid-template-columns: 1fr;
+  }
+  .bento-donut-wrap {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .bento-dept-item {
+    flex-wrap: wrap;
+  }
+}

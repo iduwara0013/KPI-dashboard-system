@@ -1,16 +1,17 @@
 import useWorkspaceHistory from './useWorkspaceHistory.js';
 import { requestNavigation } from '../services/navigationGuard.js';
-import DashboardCharts from '../components/DashboardCharts.jsx';
+import AdminOverview from '../features/admin/AdminOverview.jsx';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Building2, Check,
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, FolderTree,
   LayoutDashboard, LoaderCircle, LogOut, Menu, Network, Pencil, Plus, Search,
-  ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Users, X,
+  ShieldCheck, SlidersHorizontal, Trash2, Users, X,
 } from 'lucide-react';
 import { bindSessionIdentity, checkSessionIdentity, onAuthenticationRequired, request } from '../services/api.js';
 import { Avatar, BootScreen, Brand, Badge, Empty, ErrorBox, Field, Modal, RouteLink } from '../components/ui.jsx';
 import { AdminPhotoField, ProfileAvatarButton } from '../components/ProfilePhotoControl.jsx';
+import SplashScreen, { shouldShowSplash } from '../components/SplashScreen.jsx';
 import WorkspaceSwitcher from '../components/WorkspaceSwitcher.jsx';
 import AccessMatrix from '../features/admin/AccessMatrix.jsx';
 import SessionRecovery from '../features/auth/SessionRecovery.jsx';
@@ -66,6 +67,7 @@ const memberCount = (data, id) => data.memberships.filter(x => idEquals(x.depart
 export default function App() {
   const { pathname, historyVisit, navigate } = useWorkspaceHistory();
   const [session, setSession] = useState(undefined);
+  const [showSplash, setShowSplash] = useState(() => shouldShowSplash());
   const [initialPassword, setInitialPassword] = useState('');
   const [bootError, setBootError] = useState(null);
   const [recovery, setRecovery] = useState(null);
@@ -105,46 +107,55 @@ export default function App() {
     bindSessionIdentity(user); recovering.current = false; setSession(user); setRecovery(null);
   }
   function discardSession() { recovering.current = false; setRecovery(null); updateSession(null); }
-  if (bootError) return <div className="boot"><img className="brand-logo" src="/cpstl-logo.png" alt="CPSTL logo" width="58" height="58" /><h2>Let’s reconnect your workspace</h2><ErrorBox error={bootError} /><button className="btn btn-primary" onClick={loadSession}>Try again</button></div>;
-  if (session === undefined) return <BootScreen />;
-  if (!session) return <Login onLogin={updateSession} />;
-  if (session.must_change_password) return <ChangePassword session={session} initialPassword={initialPassword} onSession={updateSession} onLogout={discardSession} />;
-  let workspace;
-  const route = resolveWorkspace(pathname, session);
-  const props = {
-    session, onSession: updateSession, page: route.page,
-    onPage: page => {
-      const path = workspacePath(route.workspace, page);
-      if (route.workspace === 'planning' && (route.page === 'personal' || page === 'personal')) window.location.assign(path);
-      else navigate(path);
-    },
-  };
-  const standalone = ['display', 'kpi-results'].includes(route.workspace);
-  if (route.error) {
-    workspace = <div className="boot">
-      <img className="brand-logo" src="/cpstl-logo.png" alt="CPSTL logo" width="58" height="58" />
-      <h1>{route.error === 'forbidden' ? 'Access unavailable' : 'Page not found'}</h1>
-      <p>{route.error === 'forbidden' ? 'This page is unavailable for your account.' : 'Check the address or return to your workspace.'}</p>
-      <a className="btn btn-primary" href="/">Back to workspace</a>
-    </div>;
-  } else if (route.workspace === 'display') {
-    workspace = <TvDisplay paused={!!recovery} />;
-  } else if (route.workspace === 'kpi-results') {
-    workspace = <MonthlyKpiWorkspace session={session} notificationTarget={notificationTarget} />;
-  } else if (route.workspace === 'md') {
-    workspace = <MdWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} />;
-  } else if (route.workspace === 'planning') {
-    const onWork = session.system_role === 'member' ? () => window.location.assign('/') : undefined;
-    workspace = <PlanWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} onWork={onWork} />;
-  } else if (route.workspace === 'hof') {
-    workspace = <HofWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} />;
-  } else if (route.workspace === 'delivery') {
-    const onHof = session.workspaces?.includes('hof') ? () => requestNavigation(() => { setNotificationTarget(null); navigate('/hof/overview'); }) : null;
-    workspace = <DeliveryWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} onHof={onHof} />;
+  const splashReady = session !== undefined || Boolean(bootError);
+  let content;
+  if (bootError) {
+    content = <div className="boot"><img className="brand-logo" src="/cpstl-logo.png" alt="CPSTL logo" width="58" height="58" /><h2>Let’s reconnect your workspace</h2><ErrorBox error={bootError} /><button className="btn btn-primary" onClick={loadSession}>Try again</button></div>;
+  } else if (session === undefined) {
+    content = showSplash ? null : <BootScreen />;
+  } else if (!session) {
+    content = <Login onLogin={updateSession} />;
+  } else if (session.must_change_password) {
+    content = <ChangePassword session={session} initialPassword={initialPassword} onSession={updateSession} onLogout={discardSession} />;
   } else {
-    workspace = <Workspace key={historyVisit} {...props} />;
+    let workspace;
+    const route = resolveWorkspace(pathname, session);
+    const props = {
+      session, onSession: updateSession, page: route.page,
+      onPage: page => {
+        const path = workspacePath(route.workspace, page);
+        if (route.workspace === 'planning' && (route.page === 'personal' || page === 'personal')) window.location.assign(path);
+        else navigate(path);
+      },
+    };
+    const standalone = ['display', 'kpi-results'].includes(route.workspace);
+    if (route.error) {
+      workspace = <div className="boot">
+        <img className="brand-logo" src="/cpstl-logo.png" alt="CPSTL logo" width="58" height="58" />
+        <h1>{route.error === 'forbidden' ? 'Access unavailable' : 'Page not found'}</h1>
+        <p>{route.error === 'forbidden' ? 'This page is unavailable for your account.' : 'Check the address or return to your workspace.'}</p>
+        <a className="btn btn-primary" href="/">Back to workspace</a>
+      </div>;
+    } else if (route.workspace === 'display') {
+      workspace = <TvDisplay paused={!!recovery} />;
+    } else if (route.workspace === 'kpi-results') {
+      workspace = <MonthlyKpiWorkspace session={session} notificationTarget={notificationTarget} />;
+    } else if (route.workspace === 'md') {
+      workspace = <MdWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} />;
+    } else if (route.workspace === 'planning') {
+      const onWork = session.system_role === 'member' ? () => window.location.assign('/') : undefined;
+      workspace = <PlanWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} onWork={onWork} />;
+    } else if (route.workspace === 'hof') {
+      workspace = <HofWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} />;
+    } else if (route.workspace === 'delivery') {
+      const onHof = session.workspaces?.includes('hof') ? () => requestNavigation(() => { setNotificationTarget(null); navigate('/hof/overview'); }) : null;
+      workspace = <DeliveryWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} onHof={onHof} />;
+    } else {
+      workspace = <Workspace key={historyVisit} {...props} />;
+    }
+    content = <><div inert={recovery ? true : undefined} aria-hidden={recovery ? true : undefined}><Suspense fallback={<BootScreen />}>{workspace}</Suspense>{!standalone && !route.error && <NotificationCenter key={session.id} locationKey={pathname} user={session} paused={!!recovery} onOpen={openNotification} />}</div>{recovery && <SessionRecovery user={session} reason={recovery.reason} onRestored={restored} onDiscard={discardSession} />}</>;
   }
-  return <><div inert={recovery ? true : undefined} aria-hidden={recovery ? true : undefined}><Suspense fallback={<BootScreen />}>{workspace}</Suspense>{!standalone && !route.error && <NotificationCenter key={session.id} locationKey={pathname} user={session} paused={!!recovery} onOpen={openNotification} />}</div>{recovery && <SessionRecovery user={session} reason={recovery.reason} onRestored={restored} onDiscard={discardSession} />}</>;
+  return <>{content}{showSplash && <SplashScreen ready={splashReady} onDone={() => setShowSplash(false)} />}</>;
 }
 
 function Workspace({ session, onSession, page, onPage }) {
@@ -275,26 +286,49 @@ function Workspace({ session, onSession, page, onPage }) {
         <div className="topbar-right">{page !== 'reporting' && <div className="global-search"><Search size={17} /><input ref={searchRef} value={query} onChange={e => { setQuery(e.target.value); onPage('people'); }} placeholder="Search people…" aria-label="Search people" /><kbd>⌘ K</kbd></div>}<button className="icon-button help-button" aria-label="Open setup guide" onClick={() => setModal({ kind: 'help' })}><CircleHelp size={20} /></button><span className="topbar-divider" /><ProfileAvatarButton session={session} onSession={onSession} small onUploaded={url => photoUpdated(session.id, url)} /></div>
       </header>
       <main id="main-content">
-        <div className="page-heading page-heading-compact"><div><h1>{page === 'overview' ? 'Overview' : page === 'people' ? 'People' : page === 'departments' ? 'Departments' : page === 'reporting' ? 'Department reporting' : page === 'access' ? 'Access' : 'Audit log'}</h1></div>
-          <div className="heading-actions">{page === 'people' && <button className="btn btn-secondary" onClick={exportPeople} disabled={loading || !filteredUsers.length}><ArrowDownToLine size={16} /> Export</button>}{['overview', 'people'].includes(page) && <button className="btn btn-primary" onClick={() => editUser(null)}><Plus size={18} /> Add person</button>}{page === 'departments' && <RouteLink className="btn btn-secondary" href="/admin/reporting"><Network size={18} /> Reporting Structure</RouteLink>}{page === 'departments' && <button className="btn btn-primary" onClick={() => editDepartment(null)}><Plus size={18} /> Add department</button>}</div>
-        </div>
+        {page !== 'overview' && <div className="page-heading page-heading-compact"><div><h1>{page === 'people' ? 'People' : page === 'departments' ? 'Departments' : page === 'reporting' ? 'Department reporting' : page === 'access' ? 'Access' : 'Audit log'}</h1></div>
+          <div className="heading-actions">{page === 'people' && <button className="btn btn-secondary" onClick={exportPeople} disabled={loading || !filteredUsers.length}><ArrowDownToLine size={16} /> Export</button>}{page === 'people' && <button className="btn btn-primary" onClick={() => editUser(null)}><Plus size={18} /> Add person</button>}{page === 'departments' && <RouteLink className="btn btn-secondary" href="/admin/reporting"><Network size={18} /> Reporting Structure</RouteLink>}{page === 'departments' && <button className="btn btn-primary" onClick={() => editDepartment(null)}><Plus size={18} /> Add department</button>}</div>
+        </div>}
         {loadError && <div className="load-error"><ErrorBox error={loadError} /><button className="btn btn-secondary" onClick={() => refresh().catch(() => {})}>Retry loading</button></div>}
         {loading ? <div className="content-loading"><LoaderCircle className="spin" /><p>Loading your organization…</p></div> : <>
-          {page === 'overview' && <><DashboardCharts title="Organization analytics" groupTitle="People by designation" records={data.users.map(u => ({ id: u.id, label: u.name, status: u.is_active ? 'Active' : 'Inactive', group: u.designation || 'Not set' }))} /><details className="reporting-details"><summary>View organization reporting chart</summary><OrganizationChart /></details>
-            <section className="stats-grid" aria-label="Organization summary">
-              {[['Total people', data.users.length, `${activeUsers.length} active accounts`, Users, 'mint'], ['Departments', activeDepartments.length, 'Active departments', Building2, 'sand'], ['Heads of function', hofIds.size, 'Across your departments', Network, 'lilac'], ['Needs attention', uncovered.length + unassigned.length, 'Organization setup items', ShieldCheck, 'blue']].map(([label, value, caption, Icon, tone]) => <article className="stat" key={label}><div className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={19} /></span></div><strong>{value.toString().padStart(2, '0')}</strong><small><span className={`tiny-dot ${tone}`} />{caption}</small></article>)}
-            </section>
-            <div className="overview-grid"><section className="panel department-panel"><div className="panel-heading"><div><h2>{isSuperAdmin ? 'Departments' : 'My department'}</h2><p>{isSuperAdmin ? 'The teams behind your performance plans' : 'Your assigned department scope'}</p></div>{isSuperAdmin ? <button className="text-button" onClick={() => navigate('departments')}>View all <ArrowRight size={15} /></button> : <button className="text-button" onClick={() => navigate('reporting')}>Reporting structure <ArrowRight size={15} /></button>}</div>
-              <DepartmentTable data={data} departments={scopedDepartments} onEdit={isSuperAdmin ? editDepartment : null} limit={4} />
-              {isSuperAdmin ? <button className="panel-footer-action" onClick={() => editDepartment(null)}><Plus size={16} /> Create a department</button> : <button className="panel-footer-action" onClick={() => navigate('reporting')}><Network size={16} /> Open reporting structure</button>}
-            </section><section className="setup-panel"><div className="setup-heading"><span className="setup-icon"><Sparkles size={20} /></span><Badge tone="mint">GETTING STARTED</Badge></div><h2>Setup checklist</h2><p>{isSuperAdmin ? 'Complete your organization setup.' : 'Manage your department staff and reporting.'}</p>
-              {isSuperAdmin && <SetupItem done={activeDepartments.length > 0} label="Create your departments" detail={`${activeDepartments.length} departments ready`} onClick={() => navigate('departments')} />}
-              <SetupItem done={activeUsers.length > 1} label="Bring your people onboard" detail={`${activeUsers.length} active accounts`} onClick={() => navigate('people')} />
-              <SetupItem done={activeDepartments.length > 0 && !uncovered.length} label="Assign department heads" detail={uncovered.length ? `${uncovered.length} department${uncovered.length > 1 ? 's' : ''} need a HOF` : 'Department leadership connected'} onClick={() => { navigate(isSuperAdmin ? 'people' : 'reporting'); }} />
-              <button className="setup-link" onClick={() => setModal({ kind: 'help' })}>Explore the setup guide <ArrowUpRight size={16} /></button>
-            </section></div>
-            <section className="panel people-panel"><div className="panel-heading"><div><h2>Your people <span className="count-label">{data.users.length}</span></h2></div><button className="text-button" onClick={() => navigate('people')}>View directory <ArrowRight size={15} /></button></div><PeopleTable users={data.users.slice(0, 5)} onEdit={editUser} compact /><div className="table-footer"><span>Showing {Math.min(data.users.length, 5)} of {data.users.length} people</span><span className="subtle-note"><ShieldCheck size={13} /> Administration access is restricted</span></div></section>
-          </>}
+          {page === 'overview' && (
+            <AdminOverview
+              data={data}
+              session={session}
+              isSuperAdmin={isSuperAdmin}
+              scopedDepartments={scopedDepartments}
+              activeUsers={activeUsers}
+              activeDepartments={activeDepartments}
+              hofIds={hofIds}
+              uncovered={uncovered}
+              unassigned={unassigned}
+              onNavigate={navigate}
+              onSelectDepartmentFilter={deptId => {
+                onPage('people');
+                setQuery('');
+                setStatusFilter('all');
+                setDepartmentFilter(String(deptId));
+                setMobileNav(false);
+              }}
+              onAddPerson={() => editUser(null)}
+              onAddDepartment={() => editDepartment(null)}
+              onEditDepartment={isSuperAdmin ? editDepartment : null}
+              orgChart={<OrganizationChart />}
+              peoplePreview={(
+                <section className="panel people-panel">
+                  <div className="panel-heading">
+                    <div><h2>Your people <span className="count-label">{data.users.length}</span></h2></div>
+                    <button className="text-button" onClick={() => navigate('people')}>View directory <ArrowRight size={15} /></button>
+                  </div>
+                  <PeopleTable users={data.users.slice(0, 5)} onEdit={editUser} compact />
+                  <div className="table-footer">
+                    <span>Showing {Math.min(data.users.length, 5)} of {data.users.length} people</span>
+                    <span className="subtle-note"><ShieldCheck size={13} /> Administration access is restricted</span>
+                  </div>
+                </section>
+              )}
+            />
+          )}
           {page === 'people' && <section className="panel"><div className="directory-tools"><div className="directory-tabs"><button className={statusFilter === 'all' ? 'selected' : ''} onClick={() => setStatusFilter('all')}>All people <span>{data.users.length}</span></button><button className={statusFilter === 'active' ? 'selected' : ''} onClick={() => setStatusFilter('active')}>Active</button><button className={statusFilter === 'inactive' ? 'selected' : ''} onClick={() => setStatusFilter('inactive')}>Inactive</button></div>{(isSuperAdmin || scopedDepartments.length > 1) && <label className="filter-select"><SlidersHorizontal size={16} /><select aria-label="Filter by department" value={departmentFilter} onChange={e => setDepartmentFilter(e.target.value)}><option value="all">All departments</option>{scopedDepartments.map(d => <option value={d.id} key={d.id}>{d.name}</option>)}</select><ChevronDown size={13} /></label>}</div><PaginatedPeople users={filteredUsers} onEdit={editUser} onRemove={user => setModal({ kind: 'remove', user })} currentUserId={session.id} filterKey={`${query}-${statusFilter}-${departmentFilter}`} /></section>}
           {page === 'departments' && isSuperAdmin && <><div className="section-toolbar"><span>{activeDepartments.length} active departments <span className="separator-dot">·</span> {data.memberships.length} department memberships</span></div><section className="panel"><DepartmentTable data={data} onEdit={editDepartment} onRemove={department => setModal({ kind: 'remove', department })} /></section><div className="inline-info"><Network size={19} /><p>Manage department memberships from People.</p><button className="text-button" onClick={() => navigate('people')}>Manage people <ArrowRight size={15} /></button></div></>}
           {page === 'reporting' && <DepartmentReporting data={data} managedDepartmentIds={managedDepartmentIds} onSaved={savedReporting} onPhotoUpdated={photoUpdated} />}
@@ -321,10 +355,6 @@ function Workspace({ session, onSession, page, onPage }) {
     </Modal>}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
   </div>;
-}
-
-function SetupItem({ done, label, detail, onClick }) {
-  return <button className="setup-item" onClick={onClick}><span className={`setup-check ${done ? 'done' : ''}`}>{done ? <Check size={13} /> : <span />}</span><span><strong>{label}</strong><small>{detail}</small></span><ChevronRight size={15} /></button>;
 }
 
 function DepartmentTable({ data, departments: sourceDepartments, onEdit, onRemove, limit }) {

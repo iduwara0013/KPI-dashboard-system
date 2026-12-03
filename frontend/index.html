@@ -15,10 +15,15 @@
             ? saved
             : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
           document.documentElement.dataset.theme = theme;
+          if (!sessionStorage.getItem('cpstl-splash-seen')) {
+            document.documentElement.dataset.splash = '1';
+          }
         } catch (e) {}
       })();
     </script>
     <style>
+      html[data-splash="1"],html[data-splash="1"] body{background:radial-gradient(circle at 50% 106%,#421219 0%,#142037 44%,#081221 100%);min-height:100vh}
+      html[data-splash="1"] .cpstl-boot{display:none}
       .cpstl-boot{min-height:100vh;width:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:radial-gradient(circle at 50% 42%,#ffffff 0%,#f3f6fb 56%,#e9eff7 100%);font-family:'DM Sans','Segoe UI',system-ui,-apple-system,sans-serif;color:#26344b}
       html[data-theme="dark"] .cpstl-boot{background:radial-gradient(circle at 50% 42%,#162a45 0%,#0f1f36 58%,#0b1728 100%);color:#e0eaf6}
       .cpstl-boot-card{display:flex;flex-direction:column;align-items:center;text-align:center;animation:cpstlBootFade .32s ease-out both}
