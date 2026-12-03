@@ -8,13 +8,13 @@ import {
   AlertTriangle, ArrowLeft, ArrowRight, BarChart3, Building2, CalendarDays, Check, CheckCircle2,
   ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleHelp, ClipboardList, Copy, FileCheck2,
   FileDown, FileSpreadsheet, FolderOpen, FolderTree, History, LayoutDashboard, LoaderCircle, LogOut,
-  Menu, Plus, Save, Search, Send, ShieldCheck, Target, Trash2, Users, X,
+  Menu, Monitor, Plus, Save, Search, Send, ShieldCheck, Target, Trash2, Users, X,
 } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { randomUuid } from '../../services/randomId.js';
 import { InfoDetails, Avatar, Badge, Brand, Empty, ErrorBox, Field, Modal, RouteLink } from '../../components/ui.jsx';
 import { ProfileAvatarButton } from '../../components/ProfilePhotoControl.jsx';
-import WorkspaceSwitcher, { canFeature } from '../../components/WorkspaceSwitcher.jsx';
+import WorkspaceSwitcher, { canFeature, isHybridPlanDelivery } from '../../components/WorkspaceSwitcher.jsx';
 import './planning.css';
 import './plan-detail.css';
 import SubActivities, { PublishedSubActivities } from './SubActivities.jsx';
@@ -39,7 +39,7 @@ const dateLabel = value => value ? new Date(value.includes('Z') || value.include
 const recent = value => value && Date.now() - new Date(value.replace(' ', 'T') + (value.includes('Z') ? '' : 'Z')).getTime() < 3 * 86400000;
 const newId = prefix => `${prefix}-${randomUuid().slice(0, 8).toUpperCase()}`;
 
-export default function PlanWorkspace({ session, onSession, page, onPage, onWork, notificationTarget }) {
+export default function PlanWorkspace({ session, onSession, page, onPage, onWork, onNavigatePath, notificationTarget }) {
   const [data, setData] = useState(emptyWorkspace);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -57,8 +57,10 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
   const [toast, setToast] = useState('');
   const leaving = useRef(false);
   const editor = session.system_role === 'plan_editor' || Boolean(session.access?.plan_editor);
+  const hybrid = isHybridPlanDelivery(session);
+  const isManager = Boolean(session.workspaces?.includes('manager'));
   const allowScorecard = canFeature(session, 'scorecard');
-  const roleName = editor ? 'Performance plan editor' : session.designation || 'Team member';
+  const roleName = hybrid ? 'Plan editor · Employee' : editor ? 'Performance plan editor' : session.designation || 'Team member';
 
   async function refresh() {
     setError(null);
@@ -92,6 +94,13 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
       }
     });
   }
+  function goPath(path) {
+    guard(() => {
+      setDetail(null); setDirty(false); setModal(null); setMobileNav(false);
+      if (onNavigatePath) onNavigatePath(path);
+      else leave(path);
+    });
+  }
   async function openPlan(id, showHistory = false) {
     setDetailLoading(true); setError(null); setMobileNav(false);
     try { const result = await request(`/planning/plans/${id}`); setDetail(result); setDirty(false); if (showHistory) setModal({ kind: 'history' }); }
@@ -111,10 +120,15 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
   const navigation = [
     ['overview', 'Overview', LayoutDashboard, ['overview'], 'Planning health & priorities'],
     ['plans', editor ? 'Plans & history' : 'My plans & history', FolderTree, ['plans', 'history'], 'Plans, revisions & publication'],
-    ...(editor && canFeature(session, 'extra_work') ? [
+    ...(editor && !hybrid && canFeature(session, 'extra_work') ? [
       ['extra', 'Extra work', ClipboardList, ['extra'], 'Department extra work'],
     ] : []),
   ];
+  const employeeNavigation = hybrid ? [
+    [workspacePath('delivery', 'overview'), 'My overview', LayoutDashboard, 'Progress & priorities'],
+    [workspacePath('delivery', 'tasks'), 'My work', ClipboardList, 'Planned tasks & extra work'],
+    ...(isManager ? [[workspacePath('delivery', 'reviews'), 'Team & reviews', Users, 'Approvals & team progress']] : []),
+  ] : [];
   const currentSection = navigation.find(([, , , views]) => views.includes(page));
 
   return <div className="app-shell planning-shell plan-editor-shell">
@@ -123,7 +137,21 @@ export default function PlanWorkspace({ session, onSession, page, onPage, onWork
       <RouteLink className="brand" href="/planning/overview" aria-label="CPSTL performance planning overview" onNavigate={() => navigate('overview')}><Brand /></RouteLink>
       <div className="workspace-label"><span className="workspace-dot" /> PERFORMANCE WORKSPACE</div><WorkspaceSwitcher session={session} active="planning" /><div className="nav-caption">{editor ? 'PLAN EDITOR' : 'MY PERFORMANCE'}</div>
       <nav className="workspace-primary-nav" aria-label="Performance planning">{navigation.map(([key, label, Icon, views, caption]) => <RouteLink key={key} href={workspacePath('planning', key)} aria-current={views.includes(page) ? 'page' : undefined} className={`nav-item ${views.includes(page) ? 'nav-active' : ''}`} onNavigate={() => navigate(key)}><Icon size={20} /><span>{label}<small>{caption}</small></span>{key === 'plans' && <span className="nav-count">{data.plans.length}</span>}</RouteLink>)}</nav>
-      <div className="workspace-nav-divider" /><div className="nav-caption">MEASUREMENT & REPORTS</div><nav aria-label="Planning reports">{canFeature(session, 'monthly_kpi') && <RouteLink className={`nav-item workspace-utility-link ${page === 'results' ? 'nav-active' : ''}`} aria-current={page === 'results' ? 'page' : undefined} href="/planning/results" onNavigate={() => navigate('results')}><BarChart3 size={18} /><span>Monthly KPI Results</span></RouteLink>}{canFeature(session, 'documents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'documents' ? 'nav-active' : ''}`} aria-current={page === 'documents' ? 'page' : undefined} href="/planning/documents" onNavigate={() => navigate('documents')}><FolderOpen size={18} /><span>Evaluation documents</span></RouteLink>}{canFeature(session, 'incidents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'incidents' ? 'nav-active' : ''}`} aria-current={page === 'incidents' ? 'page' : undefined} href="/planning/incidents" onNavigate={() => navigate('incidents')}><AlertTriangle size={18} /><span>Service incidents</span></RouteLink>}{onWork && <button className="nav-item workspace-utility-link" onClick={() => guard(onWork)}><ArrowLeft size={18} /><span>Work dashboard</span></button>}</nav>
+      {hybrid && (
+        <>
+          <div className="workspace-nav-divider" />
+          <div className="nav-caption">MY WORK</div>
+          <nav className="workspace-primary-nav" aria-label="My employee work">
+            {employeeNavigation.map(([href, label, Icon, caption]) => (
+              <RouteLink key={href} href={href} className="nav-item" onNavigate={() => goPath(href)}>
+                <Icon size={20} />
+                <span>{label}<small>{caption}</small></span>
+              </RouteLink>
+            ))}
+          </nav>
+        </>
+      )}
+      <div className="workspace-nav-divider" /><div className="nav-caption">MEASUREMENT & REPORTS</div><nav aria-label="Planning reports">{canFeature(session, 'monthly_kpi') && <RouteLink className={`nav-item workspace-utility-link ${page === 'results' ? 'nav-active' : ''}`} aria-current={page === 'results' ? 'page' : undefined} href="/planning/results" onNavigate={() => navigate('results')}><BarChart3 size={18} /><span>Monthly KPI Results</span></RouteLink>}{canFeature(session, 'documents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'documents' ? 'nav-active' : ''}`} aria-current={page === 'documents' ? 'page' : undefined} href="/planning/documents" onNavigate={() => navigate('documents')}><FolderOpen size={18} /><span>Evaluation documents</span></RouteLink>}{canFeature(session, 'incidents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'incidents' ? 'nav-active' : ''}`} aria-current={page === 'incidents' ? 'page' : undefined} href="/planning/incidents" onNavigate={() => navigate('incidents')}><AlertTriangle size={18} /><span>Service incidents</span></RouteLink>}{hybrid && canFeature(session, 'tv_display', isManager) && <a className="nav-item workspace-utility-link" href="/display" target="_blank" rel="noopener noreferrer"><Monitor size={18} /><span>TV display</span><ArrowRight size={14} /></a>}{onWork && !hybrid && <button className="nav-item workspace-utility-link" onClick={() => guard(onWork)}><ArrowLeft size={18} /><span>Work dashboard</span></button>}</nav>
       <div className="sidebar-bottom">
         <div className="sidebar-user"><ProfileAvatarButton session={session} onSession={onSession} small /><span><strong>{session.name}</strong><small>{roleName}</small></span><button className="icon-button" title="Sign out" aria-label="Sign out" onClick={() => guard(logout)}><LogOut size={17} /></button></div>
       </div>

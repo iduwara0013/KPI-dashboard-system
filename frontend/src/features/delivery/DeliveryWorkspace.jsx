@@ -14,13 +14,14 @@ import './personal-plan-work.css';
 import OwnedPlanKpisPanel from '../alignment/OwnedPlanKpisPanel.jsx';
 import DashboardCharts from '../../components/DashboardCharts.jsx';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, ClipboardList, FileCheck2, FileDown, FolderOpen, LayoutDashboard, LoaderCircle, LogOut, Menu, MinusCircle, Monitor, Network, Send, SlidersHorizontal, Target, UserCheck, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, BarChart3, Building2, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, Clock3, FileCheck2, FileDown, FolderOpen, FolderTree, LayoutDashboard, LoaderCircle, LogOut, Menu, MinusCircle, Monitor, Network, RefreshCw, Search, Send, SlidersHorizontal, Target, UserCheck, Users, X } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { ProfileAvatarButton } from '../../components/ProfilePhotoControl.jsx';
-import WorkspaceSwitcher, { canFeature } from '../../components/WorkspaceSwitcher.jsx';
+import WorkspaceSwitcher, { canFeature, isHybridPlanDelivery } from '../../components/WorkspaceSwitcher.jsx';
 import { InfoDetails, Avatar, Brand, Empty, ErrorBox, Field, Modal, RouteLink } from '../../components/ui.jsx';
 import '../planning/planning.css';
 import './delivery.css';
+import './extra-work.css';
 import { defaultDeliveryPage, workspacePath } from '../../app/workspaceRoutes.js';
 import '../allocations/allocations.css';
 import WorkFocus from '../../components/WorkFocus.jsx';
@@ -39,8 +40,9 @@ const empty = { managed: [], tasks: [], reviews: [], supervised_tasks: [], super
 const viewFallback = <div className="content-loading"><LoaderCircle className="spin" /><p>Loading view…</p></div>;
 
 
-export default function DeliveryWorkspace({ session, onSession, page, onPage, onHof, notificationTarget, embedded = false, hideHeader = false, departmentFilter = 'all', initialOwner = 'all' }) {
+export default function DeliveryWorkspace({ session, onSession, page, onPage, onHof, onNavigatePath, notificationTarget, embedded = false, hideHeader = false, showWorkHero = false, extraHref = '/delivery/extra', onExtra, onOpenSummary, departmentFilter = 'all', initialOwner = 'all' }) {
   const allocationGuard = useRef(null);
+  const hybrid = isHybridPlanDelivery(session);
   const [data, setData] = useState(empty), [loading, setLoading] = useState(true), [error, setError] = useState(null);
   const [mobile, setMobile] = useState(false), [year, setYear] = useState('all'), [query, setQuery] = useState(''), [status, setStatus] = useState('all');
   const [modal, setModal] = useState(null), [toast, setToast] = useState(''), [scorecard, setScorecard] = useState(null), [sourceDocsTarget, setSourceDocsTarget] = useState(null);
@@ -82,6 +84,7 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
   async function saved(message) { await refresh(); setModal(null); setToast(message); }
   async function logout() { try { await request('/logout', { method: 'POST' }); onSession(null); } catch (err) { setError(err); } }
   function navigate(key, ownerId = 'all') { const go = () => { setFocusTeamOwner(ownerId ? String(ownerId) : 'all'); onPage(key); setQuery(''); setStatus('all'); setMobile(false); }; if (allocationGuard.current) allocationGuard.current(go); else go(); }
+  function goPath(path) { const go = () => { setMobile(false); if (onNavigatePath) onNavigatePath(path); else window.location.assign(path); }; if (allocationGuard.current) allocationGuard.current(go); else go(); }
   const manager = data.managed.length > 0 || data.employees.length > 0 || data.roles.includes('manager') || session.workspaces?.includes('manager');
   const person = id => same(id, session.id) ? `${session.name} · me` : data.people.find(user => same(user.id, id))?.name || data.employees.find(user => same(user.id, id))?.name || 'Team member';
   const department = id => data.departments.find(item => same(item.id, id))?.name || 'Department';
@@ -171,17 +174,130 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
   return <div className={embedded ? 'delivery-embedded delivery-shell' : 'app-shell planning-shell delivery-shell'}>
     {!embedded && mobile && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMobile(false)} />}
     {!embedded && <>
-    <aside className={`sidebar ${mobile ? 'sidebar-open' : ''}`}><RouteLink className="brand" href={workspacePath('delivery', defaultDeliveryPage(session))} onNavigate={() => navigate(defaultDeliveryPage(session))}><Brand /></RouteLink><div className="workspace-label"><span className="workspace-dot" /> DELIVERY WORKSPACE</div><WorkspaceSwitcher session={session} active="delivery" /><div className="nav-caption">WORKSPACE</div><nav className="workspace-primary-nav" aria-label="Task delivery">{navigation.map(([key, label, Icon, pages]) => <RouteLink key={key} href={workspacePath('delivery', key)} aria-current={pages.includes(page) ? 'page' : undefined} className={`nav-item ${pages.includes(page) ? 'nav-active' : ''}`} onNavigate={() => navigate(key)}><Icon size={20} /><span>{label}<small>{key === 'overview' ? 'Progress & priorities' : key === 'tasks' ? 'Planned tasks & extra work' : 'Approvals & team progress'}</small></span>{key === 'reviews' && data.reviews.length > 0 && <span className="nav-count">{data.reviews.length}</span>}</RouteLink>)}</nav>
-      <div className="workspace-nav-divider" /><div className="nav-caption">PERFORMANCE & REPORTS</div><nav aria-label="Performance and reports">{canFeature(session, 'documents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'documents' ? 'nav-active' : ''}`} aria-current={page === 'documents' ? 'page' : undefined} href={workspacePath('delivery', 'documents')} onNavigate={() => navigate('documents')}><FolderOpen size={18} /><span>Evaluation documents</span></RouteLink>}{canFeature(session, 'incidents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'incidents' ? 'nav-active' : ''}`} aria-current={page === 'incidents' ? 'page' : undefined} href={workspacePath('delivery', 'incidents')} onNavigate={() => navigate('incidents')}><AlertTriangle size={18} /><span>Service incidents</span></RouteLink>}{canFeature(session, 'monthly_kpi') && <RouteLink className={`nav-item workspace-utility-link ${page === 'results' ? 'nav-active' : ''}`} aria-current={page === 'results' ? 'page' : undefined} href="/delivery/results" onNavigate={() => navigate('results')}><Target size={18} /><span>Monthly KPI Results</span></RouteLink>}{canFeature(session, 'tv_display', session.workspaces?.some(role => ['hof', 'manager'].includes(role))) && <a className="nav-item workspace-utility-link" href="/display" target="_blank" rel="noopener noreferrer"><Monitor size={18} /><span>TV display</span><ArrowRight size={14} /></a>}</nav>
-      {onHof && <><div className="workspace-nav-divider" /><RouteLink className="nav-item workspace-utility-link" href="/hof/overview" onNavigate={onHof}><ArrowLeft size={18} /><span>HOF dashboard</span></RouteLink></>}<div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><CheckCircle2 size={23} /></span><strong>Work. Review. Deliver.</strong><p>Manage your tasks in My work. Approve team submissions in Team & reviews.</p></div><div className="sidebar-user"><ProfileAvatarButton session={session} onSession={onSession} small /><span><strong>{session.name}</strong><small>{manager ? 'Manager' : onHof ? 'Head of function' : 'Employee'}</small></span><button className="icon-button" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button></div></div></aside>
+    <aside className={`sidebar ${mobile ? 'sidebar-open' : ''}`}>
+      <RouteLink className="brand" href={hybrid ? '/planning/overview' : workspacePath('delivery', defaultDeliveryPage(session))} onNavigate={() => hybrid ? goPath('/planning/overview') : navigate(defaultDeliveryPage(session))}><Brand /></RouteLink>
+      <div className="workspace-label"><span className="workspace-dot" /> {hybrid ? 'PERFORMANCE WORKSPACE' : 'DELIVERY WORKSPACE'}</div>
+      <WorkspaceSwitcher session={session} active="delivery" />
+      {hybrid ? (
+        <>
+          <div className="nav-caption">PLAN EDITOR</div>
+          <nav className="workspace-primary-nav" aria-label="Performance planning">
+            <RouteLink href="/planning/overview" className="nav-item" onNavigate={() => goPath('/planning/overview')}>
+              <LayoutDashboard size={20} /><span>Overview<small>Planning health &amp; priorities</small></span>
+            </RouteLink>
+            <RouteLink href="/planning/plans" className="nav-item" onNavigate={() => goPath('/planning/plans')}>
+              <FolderTree size={20} /><span>Plans &amp; history<small>Plans, revisions &amp; publication</small></span>
+            </RouteLink>
+          </nav>
+          <div className="workspace-nav-divider" />
+          <div className="nav-caption">MY WORK</div>
+          <nav className="workspace-primary-nav" aria-label="My employee work">
+            <RouteLink href={workspacePath('delivery', 'overview')} aria-current={page === 'overview' ? 'page' : undefined} className={`nav-item ${page === 'overview' ? 'nav-active' : ''}`} onNavigate={() => navigate('overview')}>
+              <LayoutDashboard size={20} /><span>My overview<small>Progress &amp; priorities</small></span>
+            </RouteLink>
+            <RouteLink href={workspacePath('delivery', 'tasks')} aria-current={workPages.includes(page) || page === 'extra' ? 'page' : undefined} className={`nav-item ${workPages.includes(page) || page === 'extra' ? 'nav-active' : ''}`} onNavigate={() => navigate('tasks')}>
+              <ClipboardList size={20} /><span>My work<small>Planned tasks &amp; extra work</small></span>
+            </RouteLink>
+            {showTeam && (
+              <RouteLink href={workspacePath('delivery', 'reviews')} aria-current={teamPages.includes(page) ? 'page' : undefined} className={`nav-item ${teamPages.includes(page) ? 'nav-active' : ''}`} onNavigate={() => navigate('reviews')}>
+                <Users size={20} /><span>Team &amp; reviews<small>Approvals &amp; team progress</small></span>
+                {data.reviews.length > 0 && <span className="nav-count">{data.reviews.length}</span>}
+              </RouteLink>
+            )}
+          </nav>
+          <div className="workspace-nav-divider" />
+          <div className="nav-caption">MEASUREMENT &amp; REPORTS</div>
+          <nav aria-label="Performance and reports">
+            {canFeature(session, 'monthly_kpi') && <RouteLink className={`nav-item workspace-utility-link ${page === 'results' ? 'nav-active' : ''}`} aria-current={page === 'results' ? 'page' : undefined} href="/delivery/results" onNavigate={() => navigate('results')}><BarChart3 size={18} /><span>Monthly KPI Results</span></RouteLink>}
+            {canFeature(session, 'documents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'documents' ? 'nav-active' : ''}`} aria-current={page === 'documents' ? 'page' : undefined} href={workspacePath('delivery', 'documents')} onNavigate={() => navigate('documents')}><FolderOpen size={18} /><span>Evaluation documents</span></RouteLink>}
+            {canFeature(session, 'incidents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'incidents' ? 'nav-active' : ''}`} aria-current={page === 'incidents' ? 'page' : undefined} href={workspacePath('delivery', 'incidents')} onNavigate={() => navigate('incidents')}><AlertTriangle size={18} /><span>Service incidents</span></RouteLink>}
+            {canFeature(session, 'tv_display', session.workspaces?.some(role => ['hof', 'manager'].includes(role))) && <a className="nav-item workspace-utility-link" href="/display" target="_blank" rel="noopener noreferrer"><Monitor size={18} /><span>TV display</span><ArrowRight size={14} /></a>}
+          </nav>
+          <div className="sidebar-bottom">
+            <div className="sidebar-user"><ProfileAvatarButton session={session} onSession={onSession} small /><span><strong>{session.name}</strong><small>{manager ? 'Plan editor · Manager' : 'Plan editor · Employee'}</small></span><button className="icon-button" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button></div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="nav-caption">WORKSPACE</div><nav className="workspace-primary-nav" aria-label="Task delivery">{navigation.map(([key, label, Icon, pages]) => <RouteLink key={key} href={workspacePath('delivery', key)} aria-current={pages.includes(page) ? 'page' : undefined} className={`nav-item ${pages.includes(page) ? 'nav-active' : ''}`} onNavigate={() => navigate(key)}><Icon size={20} /><span>{label}<small>{key === 'overview' ? 'Progress & priorities' : key === 'tasks' ? 'Planned tasks & extra work' : 'Approvals & team progress'}</small></span>{key === 'reviews' && data.reviews.length > 0 && <span className="nav-count">{data.reviews.length}</span>}</RouteLink>)}</nav>
+          <div className="workspace-nav-divider" /><div className="nav-caption">PERFORMANCE & REPORTS</div><nav aria-label="Performance and reports">{canFeature(session, 'documents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'documents' ? 'nav-active' : ''}`} aria-current={page === 'documents' ? 'page' : undefined} href={workspacePath('delivery', 'documents')} onNavigate={() => navigate('documents')}><FolderOpen size={18} /><span>Evaluation documents</span></RouteLink>}{canFeature(session, 'incidents') && <RouteLink className={`nav-item workspace-utility-link ${page === 'incidents' ? 'nav-active' : ''}`} aria-current={page === 'incidents' ? 'page' : undefined} href={workspacePath('delivery', 'incidents')} onNavigate={() => navigate('incidents')}><AlertTriangle size={18} /><span>Service incidents</span></RouteLink>}{canFeature(session, 'monthly_kpi') && <RouteLink className={`nav-item workspace-utility-link ${page === 'results' ? 'nav-active' : ''}`} aria-current={page === 'results' ? 'page' : undefined} href="/delivery/results" onNavigate={() => navigate('results')}><Target size={18} /><span>Monthly KPI Results</span></RouteLink>}{canFeature(session, 'tv_display', session.workspaces?.some(role => ['hof', 'manager'].includes(role))) && <a className="nav-item workspace-utility-link" href="/display" target="_blank" rel="noopener noreferrer"><Monitor size={18} /><span>TV display</span><ArrowRight size={14} /></a>}</nav>
+          {onHof && <><div className="workspace-nav-divider" /><RouteLink className="nav-item workspace-utility-link" href="/hof/overview" onNavigate={onHof}><ArrowLeft size={18} /><span>HOF dashboard</span></RouteLink></>}<div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><CheckCircle2 size={23} /></span><strong>Work. Review. Deliver.</strong><p>Manage your tasks in My work. Approve team submissions in Team & reviews.</p></div><div className="sidebar-user"><ProfileAvatarButton session={session} onSession={onSession} small /><span><strong>{session.name}</strong><small>{manager ? 'Manager' : onHof ? 'Head of function' : 'Employee'}</small></span><button className="icon-button" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button></div></div>
+        </>
+      )}
+    </aside>
     </>}
     <div className={embedded ? 'delivery-embedded-content' : 'workspace'}>{!embedded && <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu size={22} /></button><span>CPSTL</span><ChevronRight size={14} /><strong>Task delivery</strong></div><div className="topbar-right"><button className="text-button" onClick={refresh}>Refresh</button><ProfileAvatarButton session={session} onSession={onSession} small /></div></header>}<Content className={embedded ? 'delivery-embedded-main' : undefined}>
-      {page === 'documents' ? <Suspense fallback={viewFallback}><EvaluationDocumentsWorkspace session={session} embedded /></Suspense> : page === 'incidents' ? <Suspense fallback={viewFallback}><IncidentWorkspace session={session} embedded /></Suspense> : page === 'extra' ? <Suspense fallback={viewFallback}><ExtraWorkWorkspace title="My work" session={session} plannedHref="/delivery/tasks" notificationTarget={notificationTarget} /></Suspense> : ['personal', 'results'].includes(page) ? <Suspense fallback={viewFallback}>{page === 'personal' ? <PersonalAllocationWorkspace session={session} embedded navigationGuard={allocationGuard} onBack={() => navigate(defaultDeliveryPage(session))} /> : <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} />}</Suspense> : <>
-      {!hideHeader && <div className="page-heading page-heading-compact delivery-page-heading"><div><h1>{heading}</h1></div><div className="heading-actions">{!embedded && canFeature(session, 'scorecard') && <button type="button" className="btn btn-secondary" onClick={() => setScorecard({ id: session.id, name: session.name })}><FileDown size={16} />Scorecard PDF</button>}{embedded && <button className="btn btn-secondary" disabled={loading} onClick={refresh}>Refresh reviews</button>}</div></div>}
+      {page === 'documents' ? <Suspense fallback={viewFallback}><EvaluationDocumentsWorkspace session={session} embedded /></Suspense> : page === 'incidents' ? <Suspense fallback={viewFallback}><IncidentWorkspace session={session} embedded /></Suspense> : page === 'extra' ? <Suspense fallback={viewFallback}><ExtraWorkWorkspace title="My work" session={session} plannedHref="/delivery/tasks" onPlanned={() => navigate('tasks')} onScorecard={canFeature(session, 'scorecard') ? () => setScorecard({ id: session.id, name: session.name }) : undefined} notificationTarget={notificationTarget} /></Suspense> : ['personal', 'results'].includes(page) ? <Suspense fallback={viewFallback}>{page === 'personal' ? <PersonalAllocationWorkspace session={session} embedded navigationGuard={allocationGuard} onBack={() => navigate(defaultDeliveryPage(session))} /> : <MonthlyKpiWorkspace session={session} embedded notificationTarget={notificationTarget} />}</Suspense> : <>
+      {((!hideHeader && !embedded) || showWorkHero) && workPages.includes(page) ? (
+        <section className="ew-hero" aria-label="My planned work overview" style={{ marginBottom: 18 }}>
+          <div className="ew-hero-top">
+            <div className="ew-hero-copy">
+              <div className="ew-eyebrow-row">
+                <span className="bento-hero-eyebrow"><span className="bento-hero-dot" />CPSTL · Personal Planned Work</span>
+                {data.departments.length === 1 && (
+                  <span className="ew-dept-chip"><Building2 size={12} />{data.departments[0].name}</span>
+                )}
+                <span className="ew-dept-chip"><CalendarDays size={12} />{year === 'all' ? (personalYear || 'All years') : year}</span>
+              </div>
+              <h1>My work</h1>
+              <p className="ew-hero-sub">Track your planned KPA responsibilities, submit progress with evidence, and monitor your confirmed score.</p>
+            </div>
+
+            <div className="ew-hero-actions">
+              {canFeature(session, 'extra_work') && (
+                <nav className="ew-category-switch" aria-label="Work category">
+                  <span className="is-active" aria-current="page">Planned work</span>
+                  <RouteLink href={extraHref} onNavigate={() => (onExtra ? onExtra() : navigate('extra'))}>Extra work</RouteLink>
+                </nav>
+              )}
+              {onOpenSummary && (
+                <button type="button" className="ew-hero-btn" onClick={onOpenSummary}>
+                  <FileCheck2 size={14} /> Dept summary &amp; freeze
+                </button>
+              )}
+              {canFeature(session, 'scorecard') && (
+                <button type="button" className="ew-hero-btn" onClick={() => setScorecard({ id: session.id, name: session.name })}>
+                  <FileDown size={14} /> Scorecard PDF
+                </button>
+              )}
+              <button type="button" className="ew-hero-btn" disabled={loading} onClick={refresh}>
+                <RefreshCw size={14} /> Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="ew-metrics" aria-label="Planned work summary">
+            <div className="ew-metric">
+              <div className="ew-metric-head"><span>My overall completion</span><Target size={14} /></div>
+              <div className="ew-metric-val">
+                <strong>{personalScore?.current ? `${Number(Number(personalScore.confirmed_completion).toFixed(1))}%` : '—'}</strong>
+                <small>{personalScore ? `${personalScore.responsibility_count} KPAs` : `${tasks.length} tasks`}</small>
+              </div>
+              <div className="ew-metric-bar">
+                <span style={{ width: `${personalScore?.current ? Math.min(100, Math.max(0, Number(personalScore.confirmed_completion))) : 0}%` }} />
+              </div>
+            </div>
+
+            <div className="ew-metric">
+              <div className="ew-metric-head"><span>My active tasks</span><ClipboardList size={14} /></div>
+              <div className="ew-metric-val">
+                <strong>{tasks.length}</strong>
+                <small>{myOpCount} operational · {myDelCount} delivery</small>
+              </div>
+            </div>
+
+            <div className="ew-metric">
+              <div className="ew-metric-head"><span>Schedule timeliness</span><Clock3 size={14} /></div>
+              <Timeliness value={personalScore?.timeliness} compact />
+            </div>
+          </div>
+        </section>
+      ) : !hideHeader ? (
+        <div className="page-heading page-heading-compact delivery-page-heading"><div><h1>{heading}</h1></div><div className="heading-actions">{!embedded && canFeature(session, 'scorecard') && <button type="button" className="btn btn-secondary" onClick={() => setScorecard({ id: session.id, name: session.name })}><FileDown size={16} />Scorecard PDF</button>}{embedded && <button className="btn btn-secondary" disabled={loading} onClick={refresh}>Refresh reviews</button>}</div></div>
+      ) : null}
       {error && <div className="load-error"><ErrorBox error={error} /><button className="btn btn-secondary" onClick={refresh}>Retry</button></div>}
-      {!embedded && workPages.includes(page) && canFeature(session, 'extra_work') && <nav className="workspace-section-tabs" aria-label="Work category"><span className="is-active">Planned work</span><RouteLink href="/delivery/extra" onNavigate={() => navigate('extra')}>Extra work</RouteLink></nav>}
       {loading ? <div className="content-loading"><LoaderCircle className="spin" /><p>Loading your delivery workspace…</p></div> : !error && <>
-        {!embedded && sectionTabs.length > 0 && <nav className="workspace-section-tabs" aria-label={workPages.includes(page) ? 'My work views' : 'Team and review views'}>{sectionTabs.map(([key, label, Icon, count]) => <RouteLink key={key} href={workspacePath('delivery', key)} aria-current={page === key ? 'page' : undefined} className={page === key ? 'is-active' : ''} onNavigate={() => navigate(key)}><Icon size={17} /><span>{label}</span><small>{count}</small></RouteLink>)}</nav>}
+        {!embedded && !workPages.includes(page) && sectionTabs.length > 0 && <nav className="workspace-section-tabs" aria-label="Team and review views">{sectionTabs.map(([key, label, Icon, count]) => <RouteLink key={key} href={workspacePath('delivery', key)} aria-current={page === key ? 'page' : undefined} className={page === key ? 'is-active' : ''} onNavigate={() => navigate(key)}><Icon size={17} /><span>{label}</span><small>{count}</small></RouteLink>)}</nav>}
         {page === 'overview' && personalScore && <section className="delivery-personal-summary" aria-label="Personal performance">
           <article className="delivery-completion-card"><div className="delivery-summary-label"><span><Target size={17} />MY OVERALL COMPLETION</span><span className="delivery-year-chip">{personalYear}</span></div><div className="delivery-summary-score"><strong>{personalScore.current ? Number(Number(personalScore.confirmed_completion).toFixed(2)) : '—'}{personalScore.current && <span>%</span>}</strong><span>{personalScore.current ? 'Confirmed work completion' : 'Allocation needs attention'}</span></div><div className="delivery-summary-track"><span style={{ width: `${personalScore.current ? Math.min(100, Math.max(0, Number(personalScore.confirmed_completion))) : 0}%` }} /></div><p><CheckCircle2 size={14} />Independent score from your own plan</p><Timeliness value={personalScore.timeliness} compact /></article>
           <article className="delivery-summary-detail"><span className="delivery-summary-icon"><ClipboardList size={21} /></span><small>MY ACTIVE TASKS</small><strong>{tasks.length}</strong><p>{myOpCount} operational · {myDelCount} delivery ({personalScore.responsibility_count} KPAs)</p></article>
@@ -205,7 +321,47 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
             </article>
           ))}
         </section>}
-        <div className="delivery-filters"><span className="delivery-filter-label"><ClipboardList size={16} />Find your work</span><input aria-label="Search delivery work" placeholder="Search tasks, activities or people…" value={query} onChange={e => setQuery(e.target.value)} /><select aria-label="Delivery year" value={year} onChange={e => setYear(e.target.value)}><option value="all">All years</option>{years.map(value => <option key={value}>{value}</option>)}</select>{page === 'tasks' && <select aria-label="Task status" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All task statuses</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>}</div>
+        {(!embedded || showWorkHero) && workPages.includes(page) ? (
+          <div className="ew-surface" style={{ marginBottom: 18 }}>
+            <div className="ew-toolbar">
+              {sectionTabs.length > 0 && (
+                <div className="ew-toolbar-top">
+                  <nav className="ew-tabs" aria-label="My work views">
+                    {sectionTabs.map(([key, label, , count]) => (
+                      <RouteLink key={key} href={workspacePath('delivery', key)} aria-current={page === key ? 'page' : undefined} className={`ew-tab-btn ${page === key ? 'is-active' : ''}`} style={{ textDecoration: 'none' }} onNavigate={() => navigate(key)}>
+                        <span>{label}</span>
+                        <span className="ew-tab-count">{count}</span>
+                      </RouteLink>
+                    ))}
+                  </nav>
+                </div>
+              )}
+              <div className="ew-filter-row">
+                <label className="ew-search">
+                  <Search size={15} />
+                  <input aria-label="Search delivery work" placeholder="Search tasks, activities or people…" value={query} onChange={e => setQuery(e.target.value)} />
+                  {query && (
+                    <button type="button" className="icon-button" aria-label="Clear search" onClick={() => setQuery('')} style={{ padding: 2 }}>
+                      <X size={13} />
+                    </button>
+                  )}
+                </label>
+                <select className="ew-select" aria-label="Delivery year" value={year} onChange={e => setYear(e.target.value)}>
+                  <option value="all">All years</option>
+                  {years.map(value => <option key={value} value={value}>{value}</option>)}
+                </select>
+                {page === 'tasks' && (
+                  <select className="ew-select" aria-label="Task status" value={status} onChange={e => setStatus(e.target.value)}>
+                    <option value="all">All task statuses</option>
+                    {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                  </select>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="delivery-filters"><span className="delivery-filter-label"><ClipboardList size={16} />Find your work</span><input aria-label="Search delivery work" placeholder="Search tasks, activities or people…" value={query} onChange={e => setQuery(e.target.value)} /><select aria-label="Delivery year" value={year} onChange={e => setYear(e.target.value)}><option value="all">All years</option>{years.map(value => <option key={value}>{value}</option>)}</select>{page === 'tasks' && <select aria-label="Task status" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All task statuses</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>}</div>
+        )}
         {page === 'overview' && showTeam && teamSummary.length > 0 && (
           <section className="panel delivery-team-leaderboard" aria-label="My team performance">
             <div className="panel-heading">

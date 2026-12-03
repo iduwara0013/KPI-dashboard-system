@@ -145,13 +145,15 @@ export default function App() {
     } else if (route.workspace === 'md') {
       workspace = <MdWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} />;
     } else if (route.workspace === 'planning') {
-      const onWork = session.system_role === 'member' ? () => window.location.assign('/') : undefined;
-      workspace = <PlanWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} onWork={onWork} />;
+      const onWork = session.system_role === 'member' ? () => requestNavigation(() => { setNotificationTarget(null); navigate('/'); }) : undefined;
+      const onNavigatePath = path => requestNavigation(() => { setNotificationTarget(null); navigate(path); });
+      workspace = <PlanWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} onWork={onWork} onNavigatePath={onNavigatePath} />;
     } else if (route.workspace === 'hof') {
       workspace = <HofWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} />;
     } else if (route.workspace === 'delivery') {
       const onHof = session.workspaces?.includes('hof') ? () => requestNavigation(() => { setNotificationTarget(null); navigate('/hof/overview'); }) : null;
-      workspace = <DeliveryWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} onHof={onHof} />;
+      const onNavigatePath = path => requestNavigation(() => { setNotificationTarget(null); navigate(path); });
+      workspace = <DeliveryWorkspace key={historyVisit} {...props} notificationTarget={notificationTarget} onHof={onHof} onNavigatePath={onNavigatePath} />;
     } else {
       workspace = <Workspace key={historyVisit} {...props} />;
     }
