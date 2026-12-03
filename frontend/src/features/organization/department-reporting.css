@@ -1,3 +1,18 @@
+/* Executive Reporting Structure Hero & Surface */
+.department-reporting { display: flex; flex-direction: column; gap: 18px; background: none; border: 0; box-shadow: none; overflow: visible; }
+.reporting-hero { position: relative; overflow: hidden; border-radius: 16px; padding: 22px 26px; background: linear-gradient(125deg, #0f1f36 0%, #183052 62%, #2a1826 100%); border: 1px solid rgba(255, 255, 255, 0.08); border-top: 3px solid #c5120c; color: #ffffff; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; box-shadow: 0 10px 28px rgba(15, 31, 54, 0.13); }
+.reporting-hero.is-compact { border-radius: 12px 12px 0 0; padding: 14px 20px; box-shadow: none; }
+.reporting-hero::after { content: ''; position: absolute; right: -50px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(197, 18, 12, 0.22) 0%, transparent 68%); pointer-events: none; }
+.reporting-hero-copy { position: relative; z-index: 1; }
+.reporting-hero-copy h1 { margin: 6px 0 0; font-family: 'Manrope', 'DM Sans', sans-serif; font-size: clamp(21px, 2.1vw, 27px); font-weight: 800; letter-spacing: -0.5px; color: #ffffff; }
+.reporting-hero.is-compact .reporting-hero-copy h1 { font-size: 20px; margin-top: 3px; }
+.reporting-hero-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.reporting-hero-select select { min-height: 39px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(15, 31, 54, 0.72); color: #ffffff; font-size: 13px; font-weight: 600; max-width: 260px; cursor: pointer; }
+.reporting-hero-select select option { background: #14243a; color: #f4f8fd; }
+.reporting-surface { background: var(--theme-surface, #ffffff); border: 1px solid var(--theme-line, #e1e8f0); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 12px rgba(22, 36, 59, 0.03); }
+.department-reporting.reporting-expanded { gap: 0; border-radius: 12px; }
+.department-reporting.reporting-expanded .reporting-surface { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 0 0 12px 12px; border-top: 0; }
+.department-reporting.reporting-expanded .reporting-surface > .reporting-layout { flex: 1; min-height: 0; overflow: hidden; }
 .department-reporting > .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .department-reporting > .panel-heading .btn { flex-shrink: 0; }
 .department-reporting .reporting-context-bar { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 12px 24px; border-bottom: 1px solid var(--theme-line, #e1e7ef); }

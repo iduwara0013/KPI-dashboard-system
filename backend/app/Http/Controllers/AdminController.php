@@ -316,9 +316,28 @@ class AdminController extends Controller
         $isSuperAdmin = RequireAdminAccess::isSuperAdmin($actor);
         $managedDeptIds = RequireAdminAccess::managedDepartmentIds($actor);
 
+        $employeeNumber = strtoupper(trim((string) $request->input('employee_number')));
+        $rawEmail = strtolower(trim((string) $request->input('email')));
+        if ($rawEmail === '') {
+            if (str_ends_with((string) $user?->email, '@directory.cpstl.invalid')) {
+                $rawEmail = strtolower((string) $user->email);
+            } else {
+                $slug = strtolower((string) preg_replace('/[^a-z0-9._-]+/i', '-', $employeeNumber));
+                $slug = trim($slug, '-');
+                if ($slug === '') {
+                    $slug = 'user-'.Str::lower(Str::random(6));
+                }
+                $candidate = $slug.'@directory.cpstl.invalid';
+                while (User::where('email', $candidate)->when($user?->id, fn ($q, $id) => $q->where('id', '!=', $id))->exists()) {
+                    $candidate = $slug.'-'.Str::lower(Str::random(4)).'@directory.cpstl.invalid';
+                }
+                $rawEmail = $candidate;
+            }
+        }
+
         $request->merge([
-            'email' => ! $request->filled('email') && str_ends_with((string) $user?->email, '@directory.cpstl.invalid') ? $user->email : strtolower(trim((string) $request->input('email'))),
-            'employee_number' => strtoupper(trim((string) $request->input('employee_number'))),
+            'email' => $rawEmail,
+            'employee_number' => $employeeNumber,
         ]);
         $exists = $user?->exists ?? false;
         $data = $request->validate([

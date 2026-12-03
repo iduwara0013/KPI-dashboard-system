@@ -148,80 +148,133 @@ export default function DepartmentReporting({ data, managedDepartmentIds = null,
     }
   }
 
-  return <section ref={panel} className={`panel org-chart department-reporting ${expanded ? 'reporting-expanded' : ''}`} role={expanded ? 'dialog' : undefined} aria-modal={expanded ? true : undefined} aria-label={expanded ? `${department?.name || 'Department'} reporting editor` : undefined} onKeyDown={keyboard}>
-    <div className="panel-heading"><div>
-      <h2><Network size={19} /> {departmentId === 'overall' ? 'Reporting structure' : department?.name}</h2>
-      {departmentId === 'overall' && <p>Chairman, Managing Director and departments</p>}
-    </div>{departmentId !== 'overall' && <button data-editor-close className="btn btn-secondary" onClick={() => setExpanded(value => !value)}>{expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}{expanded ? 'Use compact view' : 'Expand editor'}</button>}</div>
-    <ErrorBox error={error} />
-    {message && <p className="org-note" role="status">{message}</p>}
-    <div className="org-toolbar">
-      <label>Department<select value={departmentId} disabled={dirty || busy} onChange={event => chooseDepartment(event.target.value)}>
-        <option value="overall">Overall · Company structure</option>
-        {editableDepartments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
-      </select></label>
-      {departmentId !== 'overall' && <><button type="button" className="text-button company-back" aria-label="Overall structure" disabled={dirty || busy} onClick={() => chooseDepartment('overall')}><ArrowLeft size={15} />Overall</button><button type="button" className="btn btn-secondary" aria-expanded={membersOpen} onClick={() => setMembersOpen(value => !value)}><Search size={16} />Find person</button></>}
-      <span>{departmentId === 'overall' ? (Array.isArray(managedDepartmentIds) ? `${editableDepartments.length} managed · ${departments.length} total departments` : `${departments.length} departments`) : `${people.length} people · ${links.length} reporting links`}</span>
-      {dirty && <div className="reporting-actions">
-        <button className="btn btn-secondary" disabled={busy} onClick={() => { setDraft({}); setError(null); }}>Discard changes</button>
-        <button className="btn btn-primary" disabled={busy} onClick={save}><Save size={16} /> {busy ? 'Saving…' : 'Save changes'}</button>
-      </div>}
-    </div>
-    {dirty && <p className="org-note" role="status">Unsaved changes for {pending.length} {pending.length === 1 ? 'person' : 'people'}. New lines are dashed. Save or discard to switch departments.</p>}
-    {departmentId === 'overall' ? <OverallReporting data={data} departments={departments} managedDepartmentIds={managedDepartmentIds} onSelectDepartment={chooseDepartment} /> : <>
+  const totalReportingLinks = data.reporting.length;
+  const hofDeptCount = departments.filter(dept => {
+    const summary = data.department_summaries?.[dept.id];
+    if (summary && Array.isArray(summary.heads) && summary.heads.length > 0) return true;
+    return data.memberships.some(m => String(m.department_id) === String(dept.id) && m.responsibility === 'hof' && data.users.find(u => Number(u.id) === Number(m.user_id))?.is_active);
+  }).length;
+  const needsHofCount = Math.max(0, departments.length - hofDeptCount);
 
-    {!people.length ? <Empty icon={Network} title={departmentId ? 'No members in this department' : 'Choose an active department'} text="Department assignments are managed from People." /> : <>
-      <div className={`reporting-layout ${membersOpen ? 'reporting-settings-open' : 'reporting-map-only'}`}>
-      <div className="reporting-map">
-        <ReportingGraph key={departmentId} people={people} links={links.filter(link => people.some(item => item.id === link.manager_id))} showUnassigned editableLayout layoutKey={departmentId}
-          selected={selected} onSelect={id => { setSelected(id); setMembersOpen(true); }} />
+  return <section ref={panel} className={`org-chart department-reporting ${expanded ? 'reporting-expanded' : ''}`} role={expanded ? 'dialog' : undefined} aria-modal={expanded ? true : undefined} aria-label={expanded ? `${department?.name || 'Department'} reporting editor` : undefined} onKeyDown={keyboard}>
+    {/* Executive Hero Banner */}
+    <div className={`reporting-hero ${expanded ? 'is-compact' : ''}`}>
+      <div className="reporting-hero-copy">
+        <div className="people-dir-eyebrow">
+          <Network size={13} /> {departmentId === 'overall' ? 'Organization Hierarchy' : `Department Reporting · ${department?.code || ''}`}
+        </div>
+        <h1>{departmentId === 'overall' ? 'Reporting Structure' : department?.name}</h1>
+        <div className="people-dir-metrics">
+          {departmentId === 'overall' ? (
+            <>
+              <span className="people-dir-metric">{departments.length} Departments</span>
+              <span className="people-dir-metric"><span className="people-dir-metric-dot is-green" /> {hofDeptCount} HOF Connected</span>
+              {needsHofCount > 0 && <span className="people-dir-metric"><span className="people-dir-metric-dot is-amber" /> {needsHofCount} Needs HOF</span>}
+              <span className="people-dir-metric"><span className="people-dir-metric-dot is-purple" /> {totalReportingLinks} Reporting Links</span>
+              {Array.isArray(managedDepartmentIds) && <span className="people-dir-metric">{editableDepartments.length} Managed</span>}
+            </>
+          ) : (
+            <>
+              <span className="people-dir-metric">{people.length} People</span>
+              <span className="people-dir-metric"><span className="people-dir-metric-dot is-purple" /> {links.length} Reporting Links</span>
+              {dirty && <span className="people-dir-metric"><span className="people-dir-metric-dot is-amber" /> {pending.length} Unsaved</span>}
+            </>
+          )}
+        </div>
       </div>
-      <div className="reporting-editor" ref={editor} hidden={!membersOpen}>
-        <div className="reporting-settings-heading"><h3>Person & reporting</h3><button type="button" className="icon-button" aria-label="Close person settings" onClick={() => setMembersOpen(false)}><X size={19} /></button></div>
-        <Field label="Search department members"><input type="search" value={memberQuery} onChange={event => setMemberQuery(event.target.value)} placeholder="Name, EPF or designation" /></Field>
-        <Field label="Find a department member">
-          <select value={selected ?? ''} onChange={event => setSelected(event.target.value ? Number(event.target.value) : null)}>
-            <option value="">Select a person</option>
-            {matchingPeople.map(item => <option key={item.id} value={item.id}>{item.name}{item.employee_number ? ` · ${item.employee_number}` : ''}</option>)}
+
+      <div className="reporting-hero-actions">
+        <label className="reporting-hero-select">
+          <span className="sr-only">Choose department</span>
+          <select value={departmentId} disabled={dirty || busy} onChange={event => chooseDepartment(event.target.value)}>
+            <option value="overall">Overall · Company structure</option>
+            {editableDepartments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-        </Field>
-        {!person ? <div className="reporting-pick-hint"><MousePointer2 size={25} /><strong>Choose a person</strong><p>Click a card or find a department member above.</p></div> : <div className="reporting-person">
-          <div className="org-details"><Avatar name={person.name} src={person.avatar_url} /><div>
-            <strong>{person.name}</strong>
-            <p>{[person.employee_number, person.responsibility_title || person.designation, reportingRoles[person.responsibility]].filter(Boolean).join(' · ')}</p>
-            <small>Reports to: {currentManagers.map(id => people.find(item => item.id === id)?.name ?? 'Former member').join(', ') || 'Unassigned'}</small>
-          </div></div>
-          {onPhotoUpdated && <AdminPhotoField user={person} compact disabled={busy} onUploaded={(userId, avatarUrl) => {
-            onPhotoUpdated(userId, avatarUrl);
-            setMessage(avatarUrl ? 'Profile photo updated.' : 'Profile photo removed.');
-          }} />}
-          <Field label="Workflow access" hint="Set this person’s HOF, manager or employee access in this department.">
-            <select disabled={busy || person.system_role !== 'member'} value={person.responsibility}
-              onChange={event => updatePerson({ responsibility: event.target.value })}>
-              {Object.entries(reportingRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </label>
+
+        {departmentId !== 'overall' && (
+          <>
+            <button type="button" className="bento-hero-btn" aria-label="Overall structure" disabled={dirty || busy} onClick={() => chooseDepartment('overall')}>
+              <ArrowLeft size={15} /> Overall
+            </button>
+            <button type="button" className={`bento-hero-btn ${membersOpen ? 'is-active' : ''}`} aria-expanded={membersOpen} onClick={() => setMembersOpen(value => !value)}>
+              <Search size={15} /> Find person
+            </button>
+            <button type="button" data-editor-close className="bento-hero-btn" onClick={() => setExpanded(value => !value)}>
+              {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              {expanded ? 'Compact' : 'Expand'}
+            </button>
+          </>
+        )}
+
+        {dirty && (
+          <>
+            <button type="button" className="bento-hero-btn" disabled={busy} onClick={() => { setDraft({}); setError(null); }}>Discard</button>
+            <button type="button" className="bento-hero-btn is-primary" disabled={busy} onClick={save}><Save size={15} /> {busy ? 'Saving…' : 'Save changes'}</button>
+          </>
+        )}
+      </div>
+    </div>
+
+    <div className="reporting-surface">
+      <ErrorBox error={error} />
+      {message && <p className="org-note" role="status">{message}</p>}
+      {dirty && <p className="org-note" role="status">Unsaved changes for {pending.length} {pending.length === 1 ? 'person' : 'people'}. New lines are dashed. Save or discard to switch departments.</p>}
+      {departmentId === 'overall' ? <OverallReporting data={data} departments={departments} managedDepartmentIds={managedDepartmentIds} onSelectDepartment={chooseDepartment} /> : <>
+
+      {!people.length ? <Empty icon={Network} title={departmentId ? 'No members in this department' : 'Choose an active department'} text="Department assignments are managed from People." /> : <>
+        <div className={`reporting-layout ${membersOpen ? 'reporting-settings-open' : 'reporting-map-only'}`}>
+        <div className="reporting-map">
+          <ReportingGraph key={departmentId} people={people} links={links.filter(link => people.some(item => item.id === link.manager_id))} showUnassigned editableLayout layoutKey={departmentId}
+            selected={selected} onSelect={id => { setSelected(id); setMembersOpen(true); }} />
+        </div>
+        <div className="reporting-editor" ref={editor} hidden={!membersOpen}>
+          <div className="reporting-settings-heading"><h3>Person & reporting</h3><button type="button" className="icon-button" aria-label="Close person settings" onClick={() => setMembersOpen(false)}><X size={19} /></button></div>
+          <Field label="Search department members"><input type="search" value={memberQuery} onChange={event => setMemberQuery(event.target.value)} placeholder="Name, EPF or designation" /></Field>
+          <Field label="Find a department member">
+            <select value={selected ?? ''} onChange={event => setSelected(event.target.value ? Number(event.target.value) : null)}>
+              <option value="">Select a person</option>
+              {matchingPeople.map(item => <option key={item.id} value={item.id}>{item.name}{item.employee_number ? ` · ${item.employee_number}` : ''}</option>)}
             </select>
           </Field>
-          <fieldset disabled={busy} className="reporting-manager-picker">
-            <legend>Reports to</legend>
-            <div className="manager-options">
-              {candidates.map(manager => {
-                const checked = currentManagers.includes(manager.id);
-                const createsCycle = !checked && wouldCreateCycle(links, manager.id, person.id);
-                return <label key={manager.id} className="manager-option">
-                  <input type="checkbox" checked={checked} disabled={!checked && (createsCycle || currentManagers.length >= 10)}
-                    onChange={event => chooseManager(manager.id, event.target.checked)} />
-                  {manager.name}{createsCycle && ' · Circular reporting'}
-                </label>;
-              })}
-              {!candidates.length && <small>No other active HOF or manager in this department.</small>}
-              {currentManagers.filter(id => !people.some(item => item.id === id)).map(id =>
-                <label key={id} className="manager-option"><input type="checkbox" checked onChange={() => chooseManager(id, false)} />Former member</label>)}
-            </div>
-          </fieldset>
-        </div>}
-      </div>
-      </div>
-    </>}
-    </>}
+          {!person ? <div className="reporting-pick-hint"><MousePointer2 size={25} /><strong>Choose a person</strong><p>Click a card or find a department member above.</p></div> : <div className="reporting-person">
+            <div className="org-details"><Avatar name={person.name} src={person.avatar_url} /><div>
+              <strong>{person.name}</strong>
+              <p>{[person.employee_number, person.responsibility_title || person.designation, reportingRoles[person.responsibility]].filter(Boolean).join(' · ')}</p>
+              <small>Reports to: {currentManagers.map(id => people.find(item => item.id === id)?.name ?? 'Former member').join(', ') || 'Unassigned'}</small>
+            </div></div>
+            {onPhotoUpdated && <AdminPhotoField user={person} compact disabled={busy} onUploaded={(userId, avatarUrl) => {
+              onPhotoUpdated(userId, avatarUrl);
+              setMessage(avatarUrl ? 'Profile photo updated.' : 'Profile photo removed.');
+            }} />}
+            <Field label="Workflow access" hint="Set this person’s HOF, manager or employee access in this department.">
+              <select disabled={busy || person.system_role !== 'member'} value={person.responsibility}
+                onChange={event => updatePerson({ responsibility: event.target.value })}>
+                {Object.entries(reportingRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </Field>
+            <fieldset disabled={busy} className="reporting-manager-picker">
+              <legend>Reports to</legend>
+              <div className="manager-options">
+                {candidates.map(manager => {
+                  const checked = currentManagers.includes(manager.id);
+                  const createsCycle = !checked && wouldCreateCycle(links, manager.id, person.id);
+                  return <label key={manager.id} className="manager-option">
+                    <input type="checkbox" checked={checked} disabled={!checked && (createsCycle || currentManagers.length >= 10)}
+                      onChange={event => chooseManager(manager.id, event.target.checked)} />
+                    {manager.name}{createsCycle && ' · Circular reporting'}
+                  </label>;
+                })}
+                {!candidates.length && <small>No other active HOF or manager in this department.</small>}
+                {currentManagers.filter(id => !people.some(item => item.id === id)).map(id =>
+                  <label key={id} className="manager-option"><input type="checkbox" checked onChange={() => chooseManager(id, false)} />Former member</label>)}
+              </div>
+            </fieldset>
+          </div>}
+        </div>
+        </div>
+      </>}
+      </>}
+    </div>
   </section>;
 }

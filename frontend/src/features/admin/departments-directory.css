@@ -1,0 +1,304 @@
+/* CPSTL Executive Departments Directory — Cards Grid + Compact Table */
+.depts-dir {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Executive Hero Banner (matches Overview & People) */
+.depts-dir-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 22px 26px;
+  background: linear-gradient(125deg, #0f1f36 0%, #183052 62%, #2a1826 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 3px solid #c5120c;
+  color: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  box-shadow: 0 10px 28px rgba(15, 31, 54, 0.13);
+}
+
+.depts-dir-hero::after {
+  content: '';
+  position: absolute;
+  right: -50px;
+  top: -60px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(197, 18, 12, 0.22) 0%, transparent 68%);
+  pointer-events: none;
+}
+
+.depts-dir-hero-copy {
+  position: relative;
+  z-index: 1;
+}
+
+.depts-dir-hero-copy h1 {
+  margin: 6px 0 0;
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+  font-size: clamp(22px, 2.2vw, 27px);
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: #ffffff;
+}
+
+.depts-dir-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+/* Main Card Container */
+.depts-dir-card {
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e1e8f0);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 2px 12px rgba(22, 36, 59, 0.03);
+}
+
+/* Department Cards Grid */
+.depts-grid {
+  padding: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  background: var(--theme-raised, #f7f9fc);
+}
+
+.dept-card {
+  position: relative;
+  background: var(--theme-surface, #ffffff);
+  border: 1px solid var(--theme-line, #e1e8f0);
+  border-radius: 13px;
+  padding: 17px 18px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  overflow: hidden;
+  transition: border-color 0.16s, transform 0.16s, box-shadow 0.16s;
+}
+
+.dept-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--dept-accent, #c5120c);
+}
+
+.dept-card:hover {
+  border-color: var(--theme-subtle, #b8c6d8);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(15, 31, 54, 0.07);
+}
+
+.dept-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dept-card-ident {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.dept-card-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.dept-card-title {
+  min-width: 0;
+}
+
+.dept-card-title strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--theme-ink, #1f334d);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dept-card-code-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.dept-card-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--theme-muted, #6d7d94);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* HOF Box inside Card */
+.dept-card-hof {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--theme-raised, #f6f9fc);
+  border: 1px solid var(--theme-line, #e7edf5);
+}
+
+.dept-card-hof-person {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.dept-card-hof-copy {
+  min-width: 0;
+}
+
+.dept-card-hof-copy small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--theme-muted, #7b8ba1);
+}
+
+.dept-card-hof-copy strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--theme-ink, #1f334d);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+
+/* Workforce Bar inside Card */
+.dept-card-workforce {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dept-card-wf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--theme-muted, #697b92);
+}
+
+.dept-card-wf-row strong {
+  color: var(--theme-ink, #1f334d);
+  font-variant-numeric: tabular-nums;
+}
+
+.dept-card-wf-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--theme-raised, #edf2f7);
+  overflow: hidden;
+}
+
+.dept-card-wf-fill {
+  height: 100%;
+  border-radius: 999px;
+  min-width: 5px;
+}
+
+/* Card Footer Actions */
+.dept-card-foot {
+  margin-top: auto;
+  padding-top: 11px;
+  border-top: 1px solid var(--theme-line, #edf2f7);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dept-card-link {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--theme-red, #b92820);
+}
+
+.dept-card-link:hover {
+  text-decoration: underline;
+}
+
+/* Compact Table Workforce Cell */
+.dept-table-wf {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 140px;
+}
+
+.dept-table-wf-bar {
+  width: 66px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--theme-raised, #edf2f7);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.dept-table-wf-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  min-width: 4px;
+}
+
+@media (max-width: 1180px) {
+  .depts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .depts-dir-hero {
+    padding: 18px 20px;
+  }
+  .depts-grid {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+}

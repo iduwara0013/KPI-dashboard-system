@@ -1,12 +1,14 @@
 import useWorkspaceHistory from './useWorkspaceHistory.js';
 import { requestNavigation } from '../services/navigationGuard.js';
 import AdminOverview from '../features/admin/AdminOverview.jsx';
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import DepartmentsDirectory from '../features/admin/DepartmentsDirectory.jsx';
+import PeopleDirectory from '../features/admin/PeopleDirectory.jsx';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
-  Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Building2, Check,
-  CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, FolderTree,
+  Activity, ArrowRight, Building2, Check,
+  CheckCircle2, ChevronRight, CircleHelp, FolderTree,
   LayoutDashboard, LoaderCircle, LogOut, Menu, Network, Pencil, Plus, Search,
-  ShieldCheck, SlidersHorizontal, Trash2, Users, X,
+  ShieldCheck, Trash2, Users, X,
 } from 'lucide-react';
 import { bindSessionIdentity, checkSessionIdentity, onAuthenticationRequired, request } from '../services/api.js';
 import { Avatar, BootScreen, Brand, Badge, Empty, ErrorBox, Field, Modal, RouteLink } from '../components/ui.jsx';
@@ -62,7 +64,6 @@ const idEquals = (a, b) => String(a) === String(b);
 const memberOf = (data, userId) => data.memberships.filter(x => idEquals(x.user_id, userId));
 const userById = (data, id) => data.users.find(x => idEquals(x.id, id));
 const departmentById = (data, id) => data.departments.find(x => idEquals(x.id, id));
-const memberCount = (data, id) => data.memberships.filter(x => idEquals(x.department_id, id) && userById(data, x.user_id)?.is_active).length;
 
 export default function App() {
   const { pathname, historyVisit, navigate } = useWorkspaceHistory();
@@ -153,7 +154,12 @@ export default function App() {
     } else {
       workspace = <Workspace key={historyVisit} {...props} />;
     }
-    content = <><div inert={recovery ? true : undefined} aria-hidden={recovery ? true : undefined}><Suspense fallback={<BootScreen />}>{workspace}</Suspense>{!standalone && !route.error && <NotificationCenter key={session.id} locationKey={pathname} user={session} paused={!!recovery} onOpen={openNotification} />}</div>{recovery && <SessionRecovery user={session} reason={recovery.reason} onRestored={restored} onDiscard={discardSession} />}</>;
+    const showNotifications = !standalone && !route.error && (
+      session.system_role !== 'super_admin'
+      || Boolean(session.access?.roles?.md)
+      || Boolean(session.workspaces?.length)
+    );
+    content = <><div inert={recovery ? true : undefined} aria-hidden={recovery ? true : undefined}><Suspense fallback={<BootScreen />}>{workspace}</Suspense>{showNotifications && <NotificationCenter key={session.id} locationKey={pathname} user={session} paused={!!recovery} onOpen={openNotification} />}</div>{recovery && <SessionRecovery user={session} reason={recovery.reason} onRestored={restored} onDiscard={discardSession} />}</>;
   }
   return <>{content}{showSplash && <SplashScreen ready={splashReady} onDone={() => setShowSplash(false)} />}</>;
 }
@@ -253,21 +259,17 @@ function Workspace({ session, onSession, page, onPage }) {
   const hofIds = new Set(data.memberships.filter(x => x.responsibility === 'hof' && userById(data, x.user_id)?.is_active).map(x => x.user_id));
   const uncovered = activeDepartments.filter(d => !data.memberships.some(m => idEquals(m.department_id, d.id) && m.responsibility === 'hof' && userById(data, m.user_id)?.is_active));
   const unassigned = activeUsers.filter(u => u.system_role === 'member' && !memberOf(data, u.id).length);
-  function exportPeople() {
+  function exportPeople(list = data.users) {
     const safe = value => {
       let text = String(value ?? '');
       if (/^\s*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
       return '"' + text.replaceAll('"', '""') + '"';
     };
-    const rows = [['Employee number', 'Name', 'Email', 'Designation', 'Grade', 'Contact', 'Personnel area', 'System role', 'Status', 'Departments'], ...filteredUsers.map(u => [u.employee_number, u.name, directoryAccount(u) || u.email.endsWith('@pending.cpstl.invalid') ? '' : u.email, u.designation, u.grade, u.contact, u.personnel_area, roles[u.system_role], u.is_active ? 'Active' : 'Inactive', memberOf(data, u.id).map(m => `${departmentById(data, m.department_id)?.name} (${responsibilities[m.responsibility]})`).join('; ')])];
+    const rows = [['Employee number', 'Name', 'Email', 'Designation', 'Grade', 'Contact', 'Personnel area', 'System role', 'Status', 'Departments'], ...list.map(u => [u.employee_number, u.name, directoryAccount(u) || u.email.endsWith('@pending.cpstl.invalid') ? '' : u.email, u.designation, u.grade, u.contact, u.personnel_area, roles[u.system_role], u.is_active ? 'Active' : 'Inactive', memberOf(data, u.id).map(m => `${departmentById(data, m.department_id)?.name} (${responsibilities[m.responsibility]})`).join('; ')])];
     const blob = new Blob(['\uFEFF' + rows.map(row => row.map(safe).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'cpstl-people.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     notify('People directory exported.');
   }
-  const filteredUsers = useMemo(() => data.users.filter(u => {
-    const matchesQuery = [u.name, u.email, u.employee_number, u.designation, u.grade, u.personnel_area].some(v => String(v || '').toLowerCase().includes(query.toLowerCase()));
-    return matchesQuery && (departmentFilter === 'all' || memberOf(data, u.id).some(m => idEquals(m.department_id, departmentFilter))) && (statusFilter === 'all' || u.is_active === (statusFilter === 'active'));
-  }), [data, query, departmentFilter, statusFilter]);
 
   return <div className="app-shell">
     {mobileNav && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
@@ -277,17 +279,16 @@ function Workspace({ session, onSession, page, onPage }) {
       <WorkspaceSwitcher session={session} active="admin" />
       <div className="nav-caption">{isSuperAdmin ? 'ADMINISTRATION' : 'DEPARTMENT ADMIN'}</div>
       <nav aria-label="Administration">{visibleNavigation.map(([id, label, Icon]) => <RouteLink key={id} href={workspacePath('admin', id)} aria-current={page === id ? 'page' : undefined} className={`nav-item ${page === id ? 'nav-active' : ''}`} onNavigate={() => navigate(id)}><Icon size={19} /><span>{label}</span>{id === 'people' && <span className="nav-count">{data.users.length}</span>}</RouteLink>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><Network size={22} /></span><strong>A clear structure.<br />A stronger foundation.</strong><p>Connect every person to the right department and responsibility.</p><button onClick={() => setModal({ kind: 'help' })}>Setup guide <ArrowUpRight size={15} /></button></div>
+      <div className="sidebar-bottom">
         <div className="sidebar-user"><ProfileAvatarButton session={session} onSession={onSession} small onUploaded={url => photoUpdated(session.id, url)} /><span><strong>{session.name}</strong><small>{isSuperAdmin ? 'Super administrator' : 'Department administrator'}</small></span><button className="icon-button" title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button></div>
       </div>
     </aside>
     <div className="workspace">
       <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={22} /></button><span>CPSTL</span><ChevronRight size={14} /><strong>{title}</strong></div>
-        <div className="topbar-right">{page !== 'reporting' && <div className="global-search"><Search size={17} /><input ref={searchRef} value={query} onChange={e => { setQuery(e.target.value); onPage('people'); }} placeholder="Search people…" aria-label="Search people" /><kbd>⌘ K</kbd></div>}<button className="icon-button help-button" aria-label="Open setup guide" onClick={() => setModal({ kind: 'help' })}><CircleHelp size={20} /></button><span className="topbar-divider" /><ProfileAvatarButton session={session} onSession={onSession} small onUploaded={url => photoUpdated(session.id, url)} /></div>
+        <div className="topbar-right">{page !== 'reporting' && <div className="global-search"><Search size={17} /><input ref={searchRef} value={query} onChange={e => { setQuery(e.target.value); onPage('people'); }} placeholder="Search people…" aria-label="Search people" /></div>}<button className="icon-button help-button" aria-label="Open setup guide" onClick={() => setModal({ kind: 'help' })}><CircleHelp size={20} /></button><span className="topbar-divider" /><ProfileAvatarButton session={session} onSession={onSession} small onUploaded={url => photoUpdated(session.id, url)} /></div>
       </header>
       <main id="main-content">
-        {page !== 'overview' && <div className="page-heading page-heading-compact"><div><h1>{page === 'people' ? 'People' : page === 'departments' ? 'Departments' : page === 'reporting' ? 'Department reporting' : page === 'access' ? 'Access' : 'Audit log'}</h1></div>
-          <div className="heading-actions">{page === 'people' && <button className="btn btn-secondary" onClick={exportPeople} disabled={loading || !filteredUsers.length}><ArrowDownToLine size={16} /> Export</button>}{page === 'people' && <button className="btn btn-primary" onClick={() => editUser(null)}><Plus size={18} /> Add person</button>}{page === 'departments' && <RouteLink className="btn btn-secondary" href="/admin/reporting"><Network size={18} /> Reporting Structure</RouteLink>}{page === 'departments' && <button className="btn btn-primary" onClick={() => editDepartment(null)}><Plus size={18} /> Add department</button>}</div>
+        {!['overview', 'people', 'departments', 'reporting'].includes(page) && <div className="page-heading page-heading-compact"><div><h1>{page === 'access' ? 'Access' : 'Audit log'}</h1></div>
         </div>}
         {loadError && <div className="load-error"><ErrorBox error={loadError} /><button className="btn btn-secondary" onClick={() => refresh().catch(() => {})}>Retry loading</button></div>}
         {loading ? <div className="content-loading"><LoaderCircle className="spin" /><p>Loading your organization…</p></div> : <>
@@ -329,8 +330,39 @@ function Workspace({ session, onSession, page, onPage }) {
               )}
             />
           )}
-          {page === 'people' && <section className="panel"><div className="directory-tools"><div className="directory-tabs"><button className={statusFilter === 'all' ? 'selected' : ''} onClick={() => setStatusFilter('all')}>All people <span>{data.users.length}</span></button><button className={statusFilter === 'active' ? 'selected' : ''} onClick={() => setStatusFilter('active')}>Active</button><button className={statusFilter === 'inactive' ? 'selected' : ''} onClick={() => setStatusFilter('inactive')}>Inactive</button></div>{(isSuperAdmin || scopedDepartments.length > 1) && <label className="filter-select"><SlidersHorizontal size={16} /><select aria-label="Filter by department" value={departmentFilter} onChange={e => setDepartmentFilter(e.target.value)}><option value="all">All departments</option>{scopedDepartments.map(d => <option value={d.id} key={d.id}>{d.name}</option>)}</select><ChevronDown size={13} /></label>}</div><PaginatedPeople users={filteredUsers} onEdit={editUser} onRemove={user => setModal({ kind: 'remove', user })} currentUserId={session.id} filterKey={`${query}-${statusFilter}-${departmentFilter}`} /></section>}
-          {page === 'departments' && isSuperAdmin && <><div className="section-toolbar"><span>{activeDepartments.length} active departments <span className="separator-dot">·</span> {data.memberships.length} department memberships</span></div><section className="panel"><DepartmentTable data={data} onEdit={editDepartment} onRemove={department => setModal({ kind: 'remove', department })} /></section><div className="inline-info"><Network size={19} /><p>Manage department memberships from People.</p><button className="text-button" onClick={() => navigate('people')}>Manage people <ArrowRight size={15} /></button></div></>}
+          {page === 'people' && (
+            <PeopleDirectory
+              data={data}
+              isSuperAdmin={isSuperAdmin}
+              scopedDepartments={scopedDepartments}
+              currentUserId={session.id}
+              query={query}
+              onQueryChange={setQuery}
+              statusFilter={statusFilter}
+              onStatusFilterChange={setStatusFilter}
+              departmentFilter={departmentFilter}
+              onDepartmentFilterChange={setDepartmentFilter}
+              onAddPerson={() => editUser(null)}
+              onEditPerson={editUser}
+              onRemovePerson={user => setModal({ kind: 'remove', user })}
+              onExport={exportPeople}
+            />
+          )}
+          {page === 'departments' && isSuperAdmin && (
+            <DepartmentsDirectory
+              data={data}
+              onAddDepartment={() => editDepartment(null)}
+              onEditDepartment={editDepartment}
+              onRemoveDepartment={department => setModal({ kind: 'remove', department })}
+              onViewDepartmentPeople={deptId => {
+                onPage('people');
+                setQuery('');
+                setStatusFilter('all');
+                setDepartmentFilter(deptId === 'all' ? 'all' : String(deptId));
+                setMobileNav(false);
+              }}
+            />
+          )}
           {page === 'reporting' && <DepartmentReporting data={data} managedDepartmentIds={managedDepartmentIds} onSaved={savedReporting} onPhotoUpdated={photoUpdated} />}
           {page === 'access' && <>
             <AccessMatrix
@@ -350,23 +382,11 @@ function Workspace({ session, onSession, page, onPage }) {
     </div>
     {modal?.kind === 'remove' && <RemoveRecordDialog record={modal.user || modal.department} department={!!modal.department}
       onClose={() => setModal(null)} onRemoved={saved} />}
-    {modal && modal.kind !== 'remove' && <Modal title={modal.kind === 'user' ? (modal.user ? 'Edit person' : 'Add a person') : modal.kind === 'department' ? (modal.department ? 'Edit department' : 'Create a department') : 'Your organization setup guide'} subtitle={modal.kind === 'user' ? 'Connect a person to your organization and the right responsibilities.' : modal.kind === 'department' ? 'Give your team a name, a home and a clear identity.' : 'A few simple steps to build a connected organization.'} onClose={() => setModal(null)}>
+    {modal && modal.kind !== 'remove' && <Modal className={modal.kind === 'user' ? 'person-modal' : ''} title={modal.kind === 'user' ? (modal.user ? 'Edit person' : 'Add a person') : modal.kind === 'department' ? (modal.department ? 'Edit department' : 'Create a department') : 'Your organization setup guide'} subtitle={modal.kind === 'user' ? 'Connect a person to your organization and the right responsibilities.' : modal.kind === 'department' ? 'Give your team a name, a home and a clear identity.' : 'A few simple steps to build a connected organization.'} onClose={() => setModal(null)}>
       {modal.kind === 'user' ? <UserForm user={modal.user} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} onPhotoUpdated={photoUpdated} /> : modal.kind === 'department' ? <DepartmentForm department={modal.department} onClose={() => setModal(null)} onSaved={saved} /> : <HelpContent onClose={() => setModal(null)} />}
     </Modal>}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
   </div>;
-}
-
-function DepartmentTable({ data, departments: sourceDepartments, onEdit, onRemove, limit }) {
-  const list = sourceDepartments ?? data.departments;
-  const departments = limit ? list.filter(x => x.is_active).slice(0, limit) : list;
-  if (!departments.length) return <Empty icon={Building2} title="A home for your teams" text="Create your first department, then connect its people and leadership." action={onEdit && <button className="btn btn-primary" onClick={() => onEdit(null)}><Plus size={16} /> Add department</button>} />;
-  return <div className="table-scroll"><table className="department-table"><thead><tr><th>Department</th><th>Head of function</th><th>People</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{departments.map(d => {
-    const heads = data.memberships.filter(m => idEquals(m.department_id, d.id) && m.responsibility === 'hof').map(m => userById(data, m.user_id)).filter(u => u?.is_active);
-    return <tr key={d.id}><td><div className="department-name"><span className="department-icon" style={{ color: d.color, background: `${d.color}13` }}><Building2 size={20} /></span><span><strong>{d.name}</strong><small>{d.code}</small></span></div></td><td>{heads.length ? <div className="head-name"><Avatar name={heads[0].name} src={heads[0].avatar_url} small index={d.id} /><span>{heads.map(h => h.name).join(', ')}</span></div> : <span className="unassigned">Not assigned</span>}</td><td><span className="people-count"><Users size={14} />{memberCount(data, d.id)}</span></td><td><Badge tone={d.is_active ? 'mint' : 'neutral'}>{d.is_active ? 'Active' : 'Archived'}</Badge></td><td><div style={{ display: 'flex', gap: 4 }}>{onEdit && <button className="icon-button row-edit" title={`Edit ${d.name}`} aria-label={`Edit ${d.name}`} onClick={() => onEdit(d)}><Pencil size={15} /></button>}
-      {onRemove && <button className="icon-button danger" title={`Remove ${d.name}`} aria-label={`Remove ${d.name}`} onClick={() => onRemove(d)}><Trash2 size={15} /></button>}
-    </div></td></tr>;
-  })}</tbody></table></div>;
 }
 
 function PeopleTable({ users, onEdit, onRemove, currentUserId, compact = false }) {
@@ -393,14 +413,6 @@ function PeopleTable({ users, onEdit, onRemove, currentUserId, compact = false }
       </tr>)}</tbody>
     </table>
   </div>;
-}
-
-function PaginatedPeople({ users, onEdit, onRemove, currentUserId, filterKey }) {
-  const [page, setPage] = useState(0);
-  useEffect(() => setPage(0), [filterKey, users.length]);
-  const pages = Math.max(1, Math.ceil(users.length / 8));
-  const safePage = Math.min(page, pages - 1);
-  return <><PeopleTable users={users.slice(safePage * 8, safePage * 8 + 8)} onEdit={onEdit} onRemove={onRemove} currentUserId={currentUserId} /><div className="table-footer"><span>{users.length ? `${safePage * 8 + 1}–${Math.min(safePage * 8 + 8, users.length)}` : '0'} of {users.length} people</span><div className="pagination"><button className="icon-button" aria-label="Previous page" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}><ChevronLeft size={17} /></button><span>Page {safePage + 1} of {pages}</span><button className="icon-button" aria-label="Next page" disabled={safePage >= pages - 1} onClick={() => setPage(safePage + 1)}><ChevronRight size={17} /></button></div></div></>;
 }
 
 function RemoveRecordDialog({ record, department, onClose, onRemoved }) {
@@ -526,64 +538,164 @@ function UserForm({ user, data, session, onClose, onSaved, onPhotoUpdated }) {
     }
   }
 
-  return <form onSubmit={submit}>
-    <div className="modal-body">
+  return <form onSubmit={submit} className="person-form">
+    <div className="modal-body person-modal-body">
       <ErrorBox error={error} />
-      <div className="form-grid">
+
+      {/* Section 1: Identity & Profile */}
+      <section className="person-form-section">
+        <div className="person-form-section-head">
+          <span className="person-form-step">01</span>
+          <div>
+            <h3>Identity &amp; contact</h3>
+            <p>Basic employee details. Work email is optional — staff can sign in with their EPF number.</p>
+          </div>
+        </div>
         <AdminPhotoField user={user} name={form.name} pendingFile={pendingPhoto} onPickFile={setPendingPhoto} onUploaded={onPhotoUpdated} disabled={busy} />
-        {form.system_role !== 'md' && <div className="person-departments">
-          <div className="person-department-actions">
-            <span>{form.system_role === 'dept_admin' ? 'Managed departments' : form.system_role === 'plan_editor' ? 'Editor departments' : 'Departments'}</span>
-            {!departmentsLocked && <button className="btn btn-secondary btn-small" type="button"
-              disabled={form.memberships.length >= activeDepartments.length}
-              onClick={() => set('memberships', [...form.memberships, { department_id: '', responsibility_title: '' }])}>
-              <Plus size={15} />Add department
-            </button>}
+        <div className="form-grid">
+          <Field label="Full name" required>
+            <input value={form.name} onChange={event => set('name', event.target.value)} maxLength={120} placeholder="e.g. Amali Perera" required />
+          </Field>
+          <Field label="Employee / EPF number" required>
+            <input value={form.employee_number || ''} onChange={event => set('employee_number', event.target.value.trim())} maxLength={40} placeholder="e.g. 16730 or EMP012" required />
+          </Field>
+          <Field
+            label="Work email (optional)"
+            hint={user?.email?.endsWith('@pending.cpstl.invalid') ? 'Enter a work email or leave blank to use EPF sign-in.' : 'Leave blank if this person signs in with EPF number only.'}
+          >
+            <input
+              type="email"
+              value={form.email}
+              onChange={event => set('email', event.target.value.trim().toLowerCase())}
+              maxLength={180}
+              placeholder="Optional — e.g. name@cpstl.lk"
+            />
+          </Field>
+          <Field label="Contact number">
+            <input type="tel" maxLength={40} value={form.contact || ''} onChange={event => set('contact', event.target.value)} placeholder="e.g. 077 123 4567" />
+          </Field>
+          <Field label="Designation" required>
+            <input value={form.designation || ''} onChange={event => set('designation', event.target.value)} placeholder="e.g. CIO, DGM, Systems Executive" maxLength={120} required />
+          </Field>
+          <Field label="Grade">
+            <input value={form.grade || ''} onChange={event => set('grade', event.target.value)} placeholder="e.g. A5" maxLength={30} />
+          </Field>
+        </div>
+        <Field label="Personnel area / location">
+          <input maxLength={120} value={form.personnel_area || ''} onChange={event => set('personnel_area', event.target.value)} placeholder="e.g. Kolonnawa Terminal, Muthurajawela" />
+        </Field>
+      </section>
+
+      {/* Section 2: System Access & Security */}
+      <section className="person-form-section">
+        <div className="person-form-section-head">
+          <span className="person-form-step">02</span>
+          <div>
+            <h3>System access &amp; security</h3>
+            <p>Choose platform access level, account status and password.</p>
+          </div>
+        </div>
+        <div className="form-grid">
+          <Field label="System access" required>
+            <select disabled={isSelf} value={form.system_role} onChange={event => set('system_role', event.target.value)}>
+              {availableRoles.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+            </select>
+          </Field>
+          <Field label="Account status">
+            <select disabled={isSelf} value={String(form.is_active)} onChange={event => set('is_active', event.target.value === 'true')}>
+              <option value="true">Active</option>
+              <option value="false">Inactive</option>
+            </select>
+          </Field>
+        </div>
+        <Field
+          label={user ? 'New password (optional)' : 'Initial password'}
+          required={!user}
+          hint={user ? 'At least 6 characters when changing the password. This signs out existing sessions.' : 'At least 6 characters. Staff using EPF login will be asked to update this on first sign-in.'}
+        >
+          <input type="password" autoComplete="new-password" minLength={6} maxLength={128} value={form.password} onChange={event => set('password', event.target.value)} required={!user} placeholder={user ? 'Leave blank to keep current password' : 'Enter initial password'} />
+        </Field>
+      </section>
+
+      {/* Section 3: Departments & Responsibilities */}
+      {form.system_role !== 'md' ? (
+        <section className="person-form-section">
+          <div className="person-form-section-head person-form-section-head-split">
+            <div className="person-form-section-title">
+              <span className="person-form-step">03</span>
+              <div>
+                <h3>{form.system_role === 'dept_admin' ? 'Managed departments' : form.system_role === 'plan_editor' ? 'Editor departments' : 'Departments & scope'}</h3>
+                <p>{form.system_role === 'dept_admin' ? 'Select which departments this Department Admin can manage.' : 'Connect this person to one or more departments.'}</p>
+              </div>
+            </div>
+            {!departmentsLocked && (
+              <button
+                className="btn btn-secondary btn-small"
+                type="button"
+                disabled={form.memberships.length >= activeDepartments.length}
+                onClick={() => set('memberships', [...form.memberships, { department_id: '', responsibility_title: '' }])}
+              >
+                <Plus size={15} /> Add department
+              </button>
+            )}
           </div>
           <datalist id="department-responsibility-titles">{responsibilityTitles.map(title => <option key={title} value={title} />)}</datalist>
-          {!form.memberships.length && <div className="membership-empty"><Building2 size={20} /><span>{form.system_role === 'dept_admin' ? 'Add at least one department for this Department Admin.' : 'Add departments to define this person’s access scope.'}</span></div>}
-          {form.memberships.map((membership, index) => <div className="membership-editor" key={index}>
-            <div className="membership-editor-top">
-              <span>Department {index + 1}</span>
-              {!departmentsLocked && <button type="button" className="icon-button danger" aria-label={`Remove department ${index + 1}`}
-                onClick={() => set('memberships', form.memberships.filter((_, i) => i !== index))}><Trash2 size={16} /></button>}
+          {!form.memberships.length && (
+            <div className="membership-empty">
+              <Building2 size={18} />
+              <span>{form.system_role === 'dept_admin' ? 'Add at least one department for this Department Admin.' : 'No departments linked yet. Click “Add department” to assign access scope.'}</span>
             </div>
-            <div className="form-grid">
-              <Field label="Department" required hint={form.system_role === 'dept_admin' ? 'Sets which department this admin can manage.' : form.system_role === 'plan_editor' ? 'Sets this editor’s planning access.' : undefined}>
-                <select value={membership.department_id} required disabled={departmentsLocked} onChange={event => updateMembership(index, { department_id: event.target.value, responsibility_title: '' })}>
-                  <option value="">Select department</option>
-                  {activeDepartments.filter(department => !form.memberships.some((other, i) => i !== index && idEquals(other.department_id, department.id)))
-                    .map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
-                </select>
-              </Field>
-              <Field label="Responsibility" required={!optionalTitle} hint={optionalTitle ? 'Optional title; department access follows the department selected above.' : 'Type the responsibility used in this department.'}>
-                <input list="department-responsibility-titles" maxLength={120} required={!optionalTitle} value={membership.responsibility_title}
-                  onChange={event => updateMembership(index, { responsibility_title: event.target.value })}
-                  placeholder="e.g. CIO, Head of Data Center, Systems Engineer" />
-              </Field>
+          )}
+          {form.memberships.map((membership, index) => (
+            <div className="membership-editor" key={index}>
+              <div className="membership-editor-top">
+                <span>Department {index + 1}</span>
+                {!departmentsLocked && (
+                  <button
+                    type="button"
+                    className="icon-button danger"
+                    aria-label={`Remove department ${index + 1}`}
+                    onClick={() => set('memberships', form.memberships.filter((_, i) => i !== index))}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+              </div>
+              <div className="form-grid">
+                <Field label="Department" required hint={form.system_role === 'dept_admin' ? 'Sets which department this admin can manage.' : form.system_role === 'plan_editor' ? 'Sets this editor’s planning access.' : undefined}>
+                  <select value={membership.department_id} required disabled={departmentsLocked} onChange={event => updateMembership(index, { department_id: event.target.value, responsibility_title: '' })}>
+                    <option value="">Select department</option>
+                    {activeDepartments.filter(department => !form.memberships.some((other, i) => i !== index && idEquals(other.department_id, department.id)))
+                      .map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Responsibility" required={!optionalTitle} hint={optionalTitle ? 'Optional title; department access follows the department selected above.' : 'Type the responsibility used in this department.'}>
+                  <input
+                    list="department-responsibility-titles"
+                    maxLength={120}
+                    required={!optionalTitle}
+                    value={membership.responsibility_title}
+                    onChange={event => updateMembership(index, { responsibility_title: event.target.value })}
+                    placeholder="e.g. CIO, Head of Data Center, Systems Engineer"
+                  />
+                </Field>
+              </div>
             </div>
-          </div>)}
-        </div>}
-        <Field label="Full name" required><input value={form.name} onChange={event => set('name', event.target.value)} maxLength={120} placeholder="e.g. Amali Perera" required /></Field>
-        <Field label="Employee / EPF number" required><input value={form.employee_number || ''} onChange={event => set('employee_number', event.target.value.trim())} maxLength={40} placeholder="e.g. EMP012" required /></Field>
-        <Field label="Work email" required={!directoryAccount(user)} hint={user?.email.endsWith('@pending.cpstl.invalid') ? 'Enter the work email and set an initial password before activating.' : undefined}>
-          <input type="email" value={form.email} onChange={event => set('email', event.target.value.trim().toLowerCase())} maxLength={180} placeholder={directoryAccount(user) ? 'Optional - this account uses EPF login' : 'name@organization.com'} required={!directoryAccount(user)} />
-        </Field>
-        <Field label="Designation" required><input value={form.designation || ''} onChange={event => set('designation', event.target.value)} placeholder="e.g. CIO, DGM, Systems Executive" maxLength={120} required /></Field>
-        <Field label="Contact number"><input type="tel" maxLength={40} value={form.contact || ''} onChange={event => set('contact', event.target.value)} /></Field><Field label="Personnel area / location"><input maxLength={120} value={form.personnel_area || ''} onChange={event => set('personnel_area', event.target.value)} /></Field>
-        <Field label="Grade"><input value={form.grade || ''} onChange={event => set('grade', event.target.value)} placeholder="e.g. A5" maxLength={30} /></Field>
-        <Field label="System access" required><select disabled={isSelf} value={form.system_role} onChange={event => set('system_role', event.target.value)}>{availableRoles.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></Field>
-        <Field label="Account status"><select disabled={isSelf} value={String(form.is_active)} onChange={event => set('is_active', event.target.value === 'true')}><option value="true">Active</option><option value="false">Inactive</option></select></Field>
-        <Field label={user ? 'New password (optional)' : 'Initial password'} required={!user}
-          hint={user ? 'At least 6 characters when changing the password. This signs out existing sessions.' : 'At least 6 characters.'}>
-          <input type="password" autoComplete="new-password" minLength={6} maxLength={128} value={form.password} onChange={event => set('password', event.target.value)} required={!user} />
-        </Field>
-      </div>
-      <div className="form-note"><Network size={16} /><span>{form.system_role === 'md' ? 'The Managing Director has company-wide dashboard access.' : form.system_role === 'dept_admin' ? 'Department admins can manage users and reporting structure only within the departments assigned above.' : form.system_role === 'plan_editor' ? 'Plan editors can access only the departments assigned above. Mixed-department plans are shown as a filtered, read-only view.' : 'Set reporting connections and department workflow access in Department reporting.'}</span></div>
+          ))}
+        </section>
+      ) : (
+        <div className="form-note">
+          <Network size={16} />
+          <span>The Managing Director has company-wide executive dashboard visibility and is not assigned to a single department.</span>
+        </div>
+      )}
     </div>
     <div className="modal-footer">
       <button className="btn btn-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
-      <button className="btn btn-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="spin" /> : <Check size={17} />}{user ? 'Save changes' : 'Add person'}</button>
+      <button className="btn btn-primary" disabled={busy}>
+        {busy ? <LoaderCircle size={16} className="spin" /> : <Check size={17} />}
+        {user ? 'Save changes' : 'Add person'}
+      </button>
     </div>
   </form>;
 }

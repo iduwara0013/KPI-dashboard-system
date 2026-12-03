@@ -160,4 +160,32 @@ class EmployeeDirectoryImportTest extends TestCase
         $this->assertSame('Kolonnawa', $employee->fresh()->personnel_area);
         $this->assertSame('emp007@directory.cpstl.invalid', strtolower($employee->fresh()->email));
     }
+
+    public function test_admin_can_create_person_without_work_email(): void
+    {
+        $this->seed();
+        $admin = User::where('system_role', 'super_admin')->firstOrFail();
+        $department = DB::table('departments')->where('code', 'IT')->value('id');
+
+        $response = $this->actingAs($admin)->postJson('/api/admin/users', [
+            'name' => 'Nuwan Silva',
+            'email' => '',
+            'employee_number' => '19999',
+            'designation' => 'Systems Engineer',
+            'grade' => 'A5',
+            'contact' => '0771234567',
+            'personnel_area' => 'Kolonnawa',
+            'system_role' => 'member',
+            'is_active' => true,
+            'password' => '199991',
+            'memberships' => [['department_id' => $department, 'responsibility_title' => 'Systems Engineer']],
+        ])->assertCreated();
+
+        $created = User::findOrFail($response->json('user.id'));
+        $this->assertSame('19999@directory.cpstl.invalid', $created->email);
+        $this->assertTrue((bool) $created->must_change_password);
+
+        $this->postJson('/api/logout')->assertOk();
+        $this->postJson('/api/login', ['email' => '19999', 'password' => '199991'])->assertOk();
+    }
 }
