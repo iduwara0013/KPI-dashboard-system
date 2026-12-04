@@ -364,6 +364,19 @@
   width: fit-content;
 }
 
+[data-theme="dark"] .aligned-to-pill {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
+}
+
+[data-theme="dark"] .owned-kpi-pill--finance { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+[data-theme="dark"] .owned-kpi-pill--customer { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+[data-theme="dark"] .owned-kpi-pill--internal { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+[data-theme="dark"] .owned-kpi-pill--learning { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
+[data-theme="dark"] .owned-kpi-score-val.is-high { color: #6ee7b7; }
+[data-theme="dark"] .owned-kpi-score-val.is-mid { color: #fcd34d; }
+
 @media (max-width: 820px) {
   .owned-kpi-card {
     grid-template-columns: 1fr;

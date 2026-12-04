@@ -156,11 +156,11 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
 
         {!inherit && <>
           <div style={{ marginBottom: 10 }}>
-            <small style={{ display: 'block', fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+            <small style={{ display: 'block', fontWeight: 700, color: 'var(--theme-muted, #334155)', marginBottom: 6 }}>
               SELECTED OWNERS / CO-OWNERS ({selectedIds.length}) — select 1, 2, 3 or more people
             </small>
             {selectedIds.length === 0 ? (
-              <div style={{ fontSize: 13, color: '#64748b', padding: '8px 10px', background: '#f8fafc', borderRadius: 8, border: '1px dashed #cbd5e1' }}>
+              <div style={{ fontSize: 13, color: 'var(--theme-muted, #64748b)', padding: '8px 10px', background: 'var(--theme-raised, #f8fafc)', borderRadius: 8, border: '1px dashed var(--theme-line, #cbd5e1)' }}>
                 No one selected yet. Pick one or more people below.
               </div>
             ) : (
@@ -168,9 +168,9 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
                 {selectedIds.map(id => {
                   const p = findPerson(id);
                   return (
-                    <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 999, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 12.5, fontWeight: 600 }}>
+                    <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 999, background: 'var(--theme-red-bg, #fef2f2)', border: '1px solid rgba(220, 38, 38, 0.32)', color: 'var(--theme-red, #991b1b)', fontSize: 12.5, fontWeight: 600 }}>
                       {p ? `${p.employee_number ? `${p.employee_number} · ` : ''}${p.name}` : `User #${id}`}
-                      <button type="button" aria-label="Remove owner" onClick={() => togglePerson(id)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', color: '#991b1b' }}>
+                      <button type="button" aria-label="Remove owner" onClick={() => togglePerson(id)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', color: 'var(--theme-red, #991b1b)' }}>
                         <X size={13} />
                       </button>
                     </span>
@@ -188,9 +188,9 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
             ))}
           </div>
 
-          <div style={{ maxHeight: 190, overflowY: 'auto', border: '1px solid #d7dee8', borderRadius: 10, padding: 6, background: '#fff', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div style={{ maxHeight: 190, overflowY: 'auto', border: '1px solid var(--theme-line, #d7dee8)', borderRadius: 10, padding: 6, background: 'var(--theme-surface, #ffffff)', color: 'var(--theme-ink, #0f172a)', display: 'flex', flexDirection: 'column', gap: 4 }}>
             {!eligibleList.length ? (
-              <div style={{ padding: 10, fontSize: 13, color: '#64748b' }}>
+              <div style={{ padding: 10, fontSize: 13, color: 'var(--theme-muted, #64748b)' }}>
                 No eligible {role === 'employee' ? 'employees' : 'reporting managers'} found in this department.
               </div>
             ) : eligibleList.map(person => {
@@ -200,23 +200,23 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
                   key={person.id}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 10, padding: '7px 10px', borderRadius: 8, cursor: 'pointer',
-                    background: checked ? '#f0fdf4' : 'transparent', border: checked ? '1px solid #86efac' : '1px solid transparent',
+                    background: checked ? 'var(--theme-green-bg, #f0fdf4)' : 'transparent', border: checked ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid transparent',
                   }}
                 >
                   <input type="checkbox" checked={checked} onChange={() => togglePerson(person.id)} />
-                  <span style={{ flex: 1, fontSize: 13 }}>
+                  <span style={{ flex: 1, fontSize: 13, color: 'var(--theme-ink, #0f172a)' }}>
                     <strong>{person.employee_number ? `${person.employee_number} · ` : ''}{person.name}</strong>
-                    {person.designation && <small style={{ display: 'block', color: '#64748b' }}>{person.designation}</small>}
+                    {person.designation && <small style={{ display: 'block', color: 'var(--theme-muted, #64748b)' }}>{person.designation}</small>}
                   </span>
-                  {!checked && <Plus size={14} style={{ color: '#64748b' }} />}
+                  {!checked && <Plus size={14} style={{ color: 'var(--theme-muted, #64748b)' }} />}
                 </label>
               );
             })}
           </div>
           {isDirectEmployeeSplit && (
-            <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 10, background: splitValid ? '#f0fdf4' : '#fef2f2', border: `1px solid ${splitValid ? '#86efac' : '#fecaca'}` }}>
+            <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 10, background: splitValid ? 'var(--theme-green-bg, #f0fdf4)' : 'var(--theme-red-bg, #fef2f2)', border: `1px solid ${splitValid ? 'rgba(16, 185, 129, 0.4)' : 'rgba(220, 38, 38, 0.35)'}` }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, fontSize: 12.5 }}>
-                <strong style={{ color: splitValid ? '#166534' : '#991b1b' }}>
+                <strong style={{ color: splitValid ? 'var(--theme-green, #166534)' : 'var(--theme-red, #991b1b)' }}>
                   Individual % split — Total: {splitTotalPct}% {splitValid ? '✓' : '(must equal 100%)'}
                 </strong>
                 <button type="button" className="text-button" onClick={() => setPcts(equalSplitPcts(directExecutorIds))}>Split equally</button>
@@ -225,7 +225,7 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
                 {directExecutorIds.map(id => {
                   const p = findPerson(id);
                   return (
-                    <div key={id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+                    <div key={id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13, color: 'var(--theme-ink, #0f172a)' }}>
                       <span>{p ? `${p.employee_number ? `${p.employee_number} · ` : ''}${p.name}` : `User #${id}`}</span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                         <input
@@ -236,7 +236,7 @@ export default function MixedAssignmentForm({ kind, row, managers, employees, se
                           step="0.01"
                           value={pcts[id] ?? ''}
                           onChange={e => setPcts(prev => ({ ...prev, [id]: e.target.value }))}
-                          style={{ width: 76, padding: '4px 6px', fontSize: 13, textAlign: 'right', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' }}
+                          style={{ width: 76, padding: '4px 6px', fontSize: 13, textAlign: 'right', borderRadius: 6, border: '1px solid var(--theme-line, #cbd5e1)', background: 'var(--theme-surface, #ffffff)', color: 'var(--theme-ink, #0f172a)' }}
                         />
                         <span>%</span>
                       </div>

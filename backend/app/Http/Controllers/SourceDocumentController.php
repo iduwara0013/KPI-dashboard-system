@@ -17,13 +17,16 @@ use ZipArchive;
 
 class SourceDocumentController extends Controller
 {
-    /** Check whether $actorId sits anywhere above $subjectUserId in reporting_relationships. */
-    public static function isAboveInHierarchy(int $actorId, int $subjectUserId): bool
+    /** Check whether $actorId sits anywhere above $subjectUserId in reporting_relationships (optionally scoped to one department). */
+    public static function isAboveInHierarchy(int $actorId, int $subjectUserId, ?int $departmentId = null): bool
     {
         if ($actorId === $subjectUserId) {
             return true;
         }
         $edges = WorkReadCache::reportingEdges();
+        if ($departmentId !== null) {
+            $edges = $edges->filter(fn ($e) => (int) $e->department_id === $departmentId);
+        }
         $byUser = $edges->groupBy('user_id');
         $queue = [$subjectUserId];
         $visited = [$subjectUserId => true];
@@ -34,6 +37,10 @@ class SourceDocumentController extends Controller
             foreach ($queue as $current) {
                 foreach ($byUser->get($current) ?? collect() as $edge) {
                     $managerId = (int) $edge->manager_id;
+                    $edgeDeptId = (int) $edge->department_id;
+                    if (! WorkReadCache::isActiveMember($managerId, $edgeDeptId)) {
+                        continue;
+                    }
                     if ($managerId === $actorId) {
                         return true;
                     }
@@ -89,16 +96,21 @@ class SourceDocumentController extends Controller
         if (in_array($actor->system_role, ['super_admin', 'md'], true)) {
             return true;
         }
-        if ($actor->system_role === 'plan_editor') {
+        if (RequirePlanningAccess::canEdit($actor)) {
             $editorDepts = RequirePlanningAccess::departmentIds($actor);
-            if ($departmentId !== null && $editorDepts->contains($departmentId)) {
-                return true;
-            }
-
-            return DB::table('department_memberships')
+            if ($departmentId !== null) {
+                if ($editorDepts->contains($departmentId)) {
+                    return true;
+                }
+            } elseif (DB::table('department_memberships')
                 ->where('user_id', $ownerId)
                 ->whereIn('department_id', $editorDepts)
-                ->exists();
+                ->exists()) {
+                return true;
+            }
+            if ($actor->system_role === 'plan_editor') {
+                return false;
+            }
         }
 
         // HOF can view all members in departments they lead
@@ -112,15 +124,16 @@ class SourceDocumentController extends Controller
             ->all();
 
         if ($hofDepts !== []) {
-            if ($departmentId !== null && in_array($departmentId, $hofDepts, true)) {
-                return true;
-            }
-            if (DB::table('department_memberships')->where('user_id', $ownerId)->whereIn('department_id', $hofDepts)->exists()) {
+            if ($departmentId !== null) {
+                if (in_array($departmentId, $hofDepts, true)) {
+                    return true;
+                }
+            } elseif (DB::table('department_memberships')->where('user_id', $ownerId)->whereIn('department_id', $hofDepts)->exists()) {
                 return true;
             }
         }
 
-        return self::isAboveInHierarchy((int) $actor->id, $ownerId);
+        return self::isAboveInHierarchy((int) $actor->id, $ownerId, $departmentId);
     }
 
     /** Main Evaluation Documents workspace endpoint. */
@@ -214,7 +227,11 @@ class SourceDocumentController extends Controller
             'allowed_extensions' => EvidenceAttachmentController::ALLOWED_EXTENSIONS,
             'departments' => $departments,
             'people' => $people,
-            'documents' => $documents->values()->all(),
+            'documents' => $documents->map(function (array $doc): array {
+                unset($doc['stored_path']);
+
+                return $doc;
+            })->values()->all(),
             'my_activities' => $myActivities,
         ]);
     }
@@ -506,7 +523,9 @@ class SourceDocumentController extends Controller
         abort_unless($person, 404, 'Active employee not found.');
         abort_unless($this->canAccessUserDocuments($actor, $owner), 403, 'You are not authorized to export this person’s documents.');
 
-        $documents = $this->collectUnifiedDocuments([$owner], $year, $actor);
+        $documents = $this->collectUnifiedDocuments([$owner], $year, $actor)
+            ->filter(fn (array $doc) => $this->canAccessUserDocuments($actor, $owner, isset($doc['department_id']) ? (int) $doc['department_id'] : null))
+            ->values();
         if ($documents->isEmpty()) {
             return response()->json(['message' => 'No evaluation documents or proof files have been uploaded for '.$person->name.' in '.$year.'.'], 422);
         }

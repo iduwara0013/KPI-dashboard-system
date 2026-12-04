@@ -132,10 +132,12 @@ class EvidenceAttachmentController extends Controller
         abort_unless(Storage::disk('local')->exists($record->stored_path), 404, 'Stored file is unavailable.');
 
         $safeName = preg_replace('/[^A-Za-z0-9._ -]/', '_', $record->original_name) ?: 'evidence';
+        $inlineAllowed = in_array(strtolower((string) $record->mime_type), ['image/jpeg', 'image/png', 'image/webp'], true);
+        $disposition = ($request->boolean('download') || ! $inlineAllowed) ? 'attachment' : 'inline';
 
         return Storage::disk('local')->response($record->stored_path, $safeName, [
             'Content-Type' => $record->mime_type,
-            'Content-Disposition' => 'inline; filename="'.$safeName.'"',
+            'Content-Disposition' => $disposition.'; filename="'.$safeName.'"',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
         ]);
@@ -178,18 +180,30 @@ class EvidenceAttachmentController extends Controller
             if (in_array((int) $user->id, [(int) $row->reported_by, (int) $row->responsible_user_id, (int) $row->resolved_by, (int) $row->decided_by], true)) {
                 return;
             }
-            $involved = DB::table('department_memberships')
-                ->where('user_id', $user->id)
-                ->whereIn('department_id', [(int) $row->affected_department_id, (int) $row->responsible_department_id])
-                ->exists();
-            if ($involved) {
-                return;
+            if ($row->kind === 'deduction') {
+                $targetTask = $row->target_task_id ? DB::table('delivery_tasks')->find($row->target_task_id) : null;
+                if ($targetTask && (int) $targetTask->assignee_id === (int) $user->id) {
+                    return;
+                }
+                $targetUid = (int) ($targetTask?->assignee_id ?? $row->responsible_user_id ?? 0);
+                if ($targetUid > 0 && SourceDocumentController::isAboveInHierarchy((int) $user->id, $targetUid, (int) $row->responsible_department_id)) {
+                    return;
+                }
+                $departmentId = (int) $row->responsible_department_id;
+            } else {
+                $involved = DB::table('department_memberships')
+                    ->where('user_id', $user->id)
+                    ->whereIn('department_id', [(int) $row->affected_department_id, (int) $row->responsible_department_id])
+                    ->exists();
+                if ($involved) {
+                    return;
+                }
+                $departmentId = (int) $row->responsible_department_id;
             }
-            $departmentId = (int) $row->responsible_department_id;
         }
 
         if ($departmentId) {
-            if ($user->system_role === 'plan_editor' && RequirePlanningAccess::departmentIds($user)->contains($departmentId)) {
+            if (RequirePlanningAccess::canEdit($user) && RequirePlanningAccess::departmentIds($user)->contains($departmentId)) {
                 return;
             }
             $isDeptHof = DB::table('department_memberships')
@@ -202,8 +216,8 @@ class EvidenceAttachmentController extends Controller
             }
         }
 
-        // Allow any direct or indirect manager above the uploader in the reporting hierarchy
-        if (SourceDocumentController::isAboveInHierarchy((int) $user->id, (int) $record->uploaded_by)) {
+        // Allow any direct or indirect manager above the uploader within the same department
+        if (SourceDocumentController::isAboveInHierarchy((int) $user->id, (int) $record->uploaded_by, $departmentId)) {
             return;
         }
 

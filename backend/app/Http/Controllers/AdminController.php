@@ -237,16 +237,23 @@ class AdminController extends Controller
                 );
                 if ($target->id !== $actor->id) {
                     abort_if(
-                        in_array($target->system_role, ['super_admin', 'md', 'dept_admin'], true) || UserAccessMatrix::hasRoleGrant($target->id, 'dept_admin'),
+                        RequireAdminAccess::isProtectedAccount($target),
                         403,
                         'You cannot modify access for administrator or executive accounts.'
                     );
                 }
-                $inScope = DB::table('department_memberships')
+                $targetDeptIds = DB::table('department_memberships')
                     ->where('user_id', $target->id)
-                    ->whereIn('department_id', $managedDeptIds)
-                    ->exists();
+                    ->pluck('department_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
+                $inScope = array_intersect($targetDeptIds, $managedDeptIds) !== [];
                 abort_unless($inScope, 403, 'You can only manage access for people within your assigned department.');
+                if ($key === 'plan_editor' && array_diff($targetDeptIds, $managedDeptIds) !== []) {
+                    abort(403, 'This person belongs to multiple departments; only a Super Administrator can change their global Plan editor role.');
+                }
             }
 
             if ($target->id === $actor->id && ! $enabled && in_array($key, ['super_admin', 'dept_admin'], true)) {
@@ -486,12 +493,29 @@ class AdminController extends Controller
                 }
             } else {
                 if ($exists) {
-                    abort_if(in_array($user->system_role, ['super_admin', 'md', 'dept_admin'], true), 403, 'You cannot modify administrator or executive accounts.');
-                    $inScope = DB::table('department_memberships')
+                    abort_if(RequireAdminAccess::isProtectedAccount($user), 403, 'You cannot modify administrator or executive accounts.');
+                    $targetDeptIds = DB::table('department_memberships')
                         ->where('user_id', $user->id)
-                        ->whereIn('department_id', $managedDeptIds)
-                        ->exists();
+                        ->pluck('department_id')
+                        ->map(fn ($id) => (int) $id)
+                        ->unique()
+                        ->values()
+                        ->all();
+                    $inScope = array_intersect($targetDeptIds, $managedDeptIds) !== [];
                     abort_unless($inScope, 403, 'You can only manage people within your assigned department.');
+                    $hasExternalDept = array_diff($targetDeptIds, $managedDeptIds) !== [];
+                    if ($hasExternalDept) {
+                        $mutatesGlobalAccount = ! empty($data['password'])
+                            || strtolower((string) $data['email']) !== strtolower((string) $user->email)
+                            || (string) ($data['employee_number'] ?? '') !== (string) ($user->employee_number ?? '')
+                            || (bool) $data['is_active'] !== (bool) $user->is_active
+                            || $data['system_role'] !== $user->system_role;
+                        abort_if(
+                            $mutatesGlobalAccount,
+                            403,
+                            'This person also belongs to another department. Only a Super Administrator can change their password, email, active status, or system role.'
+                        );
+                    }
                 }
                 if (! in_array($data['system_role'], ['member', 'plan_editor'], true)) {
                     throw ValidationException::withMessages(['system_role' => 'Department administrators can only assign Team member or Plan editor access.']);
@@ -601,7 +625,7 @@ class AdminController extends Controller
             $person = User::findOrFail($user);
             if (! RequireAdminAccess::isSuperAdmin($request->user())) {
                 $managedDeptIds = RequireAdminAccess::managedDepartmentIds($request->user());
-                abort_if(in_array($person->system_role, ['super_admin', 'md', 'dept_admin'], true), 403, 'You cannot remove administrator or executive accounts.');
+                abort_if(RequireAdminAccess::isProtectedAccount($person), 403, 'You cannot remove administrator or executive accounts.');
                 $personDeptIds = DB::table('department_memberships')->where('user_id', $user)->pluck('department_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
                 abort_if($personDeptIds === [] || array_intersect($personDeptIds, $managedDeptIds) === [], 403, 'You can only remove people within your assigned department.');
                 abort_if(array_diff($personDeptIds, $managedDeptIds) !== [], 403, 'This person also belongs to another department and can only be removed by a Super Administrator.');

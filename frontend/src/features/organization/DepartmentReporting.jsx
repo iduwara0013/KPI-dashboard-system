@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Maximize2, Minimize2, MousePointer2, Network, Save, Search, X } from 'lucide-react';
+import { ArrowLeft, Link2, Maximize2, Minimize2, MousePointer2, Network, Save, Search, X } from 'lucide-react';
 import { request } from '../../services/api.js';
+import { registerNavigationGuard } from '../../services/navigationGuard.js';
 import { Avatar, Empty, ErrorBox, Field } from '../../components/ui.jsx';
 import { AdminPhotoField } from '../../components/ProfilePhotoControl.jsx';
 import { ReportingGraph, reportingRoles } from './OrganizationChart.jsx';
@@ -35,6 +36,8 @@ export default function DepartmentReporting({ data, managedDepartmentIds = null,
   const [expanded, setExpanded] = useState(false);
   const [memberQuery, setMemberQuery] = useState('');
   const [membersOpen, setMembersOpen] = useState(false);
+  const [connectMode, setConnectMode] = useState(false);
+  const [connectSourceId, setConnectSourceId] = useState(null);
   const editor = useRef(null);
   const panel = useRef(null);
   const people = data.memberships.filter(membership => String(membership.department_id) === departmentId)
@@ -92,7 +95,13 @@ export default function DepartmentReporting({ data, managedDepartmentIds = null,
       event.returnValue = '';
     }
     window.addEventListener('beforeunload', confirmLeave);
-    return () => window.removeEventListener('beforeunload', confirmLeave);
+    const unregister = registerNavigationGuard(proceed => {
+      if (window.confirm('You have unsaved reporting changes. Discard them and leave?')) proceed();
+    });
+    return () => {
+      window.removeEventListener('beforeunload', confirmLeave);
+      unregister();
+    };
   }, [dirty]);
 
   function chooseDepartment(value) {
@@ -101,28 +110,84 @@ export default function DepartmentReporting({ data, managedDepartmentIds = null,
     setDepartmentId(value);
     setSelected(null);
     setMembersOpen(false);
+    setConnectMode(false);
+    setConnectSourceId(null);
     setMessage('');
     setError(null);
     setMemberQuery('');
     setExpanded(value !== 'overall');
   }
 
-  function updatePerson(changes) {
-    const next = { managerIds: currentManagers, responsibility: person.responsibility, ...changes };
+  function updatePersonById(targetPerson, changes) {
+    if (!targetPerson) return;
+    const existingManagers = draft[targetPerson.id]?.managerIds ?? savedManagers(targetPerson.id);
+    const next = { managerIds: existingManagers, responsibility: targetPerson.responsibility, ...changes };
     setDraft(previous => {
       const updated = { ...previous };
-      const original = previous[person.id]?.expected ?? savedManagers(person.id);
+      const original = previous[targetPerson.id]?.expected ?? savedManagers(targetPerson.id);
       const sameManagers = next.managerIds.length === original.length && next.managerIds.every((id, index) => id === original[index]);
-      if (sameManagers && next.responsibility === person.saved_responsibility) delete updated[person.id];
-      else updated[person.id] = { ...next, expected: original, expectedResponsibility: person.saved_responsibility };
+      if (sameManagers && next.responsibility === targetPerson.saved_responsibility) delete updated[targetPerson.id];
+      else updated[targetPerson.id] = { ...next, expected: original, expectedResponsibility: targetPerson.saved_responsibility };
       return updated;
     });
     setError(null);
     setMessage('');
   }
 
+  function updatePerson(changes) {
+    updatePersonById(person, changes);
+  }
+
   function chooseManager(managerId, checked) {
     updatePerson({ managerIds: checked ? [...currentManagers, managerId].sort((a, b) => a - b) : currentManagers.filter(id => id !== managerId) });
+  }
+
+  function canAssignManager(employeeId, managerId) {
+    const emp = people.find(item => item.id === Number(employeeId));
+    const mgr = people.find(item => item.id === Number(managerId));
+    if (!emp || !mgr || emp.id === mgr.id) return { ok: false, reason: 'Choose a different person.' };
+    const existing = draft[emp.id]?.managerIds ?? savedManagers(emp.id);
+    if (existing.includes(mgr.id)) return { ok: false, already: true };
+    if (!mgr.is_active || !['hof', 'manager'].includes(mgr.responsibility)) {
+      return { ok: false, reason: 'Only HOF or Manager/Supervisor roles can supervise.' };
+    }
+    if (wouldCreateCycle(links, mgr.id, emp.id)) {
+      return { ok: false, reason: 'Circular reporting is not allowed.' };
+    }
+    if (existing.length >= 10) {
+      return { ok: false, reason: 'Maximum 10 supervisors reached.' };
+    }
+    return { ok: true };
+  }
+
+  function assignManagerFromMap(employeeId, managerId, { additive = false, toggle = false } = {}) {
+    const emp = people.find(item => item.id === Number(employeeId));
+    const mgr = people.find(item => item.id === Number(managerId));
+    if (!emp || !mgr) return { ok: false, message: 'Person not found in this department.' };
+    const existing = draft[emp.id]?.managerIds ?? savedManagers(emp.id);
+
+    if (existing.includes(mgr.id)) {
+      if (toggle) {
+        updatePersonById(emp, { managerIds: existing.filter(id => id !== mgr.id) });
+        setSelected(emp.id);
+        return { ok: true, message: `Removed ${mgr.name} as supervisor for ${emp.name} (unsaved)` };
+      }
+      return { ok: true, message: `${emp.name} already reports to ${mgr.name}` };
+    }
+
+    const check = canAssignManager(emp.id, mgr.id);
+    if (!check.ok) return { ok: false, message: check.reason };
+
+    const nextManagers = additive
+      ? [...existing, mgr.id].sort((a, b) => a - b)
+      : [mgr.id];
+    updatePersonById(emp, { managerIds: nextManagers });
+    setSelected(emp.id);
+    const verb = additive ? 'Added' : existing.length > 0 ? 'Moved' : 'Assigned';
+    const text = additive
+      ? `${verb} ${mgr.name} as co-supervisor for ${emp.name} (click Save changes)`
+      : `${verb} ${emp.name} → reports to ${mgr.name} (click Save changes)`;
+    return { ok: true, message: text };
   }
 
   async function save() {
@@ -225,8 +290,30 @@ export default function DepartmentReporting({ data, managedDepartmentIds = null,
       {!people.length ? <Empty icon={Network} title={departmentId ? 'No members in this department' : 'Choose an active department'} text="Department assignments are managed from People." /> : <>
         <div className={`reporting-layout ${membersOpen ? 'reporting-settings-open' : 'reporting-map-only'}`}>
         <div className="reporting-map">
-          <ReportingGraph key={departmentId} people={people} links={links.filter(link => people.some(item => item.id === link.manager_id))} showUnassigned editableLayout layoutKey={departmentId}
-            selected={selected} onSelect={id => { setSelected(id); setMembersOpen(true); }} />
+          <ReportingGraph
+            key={departmentId}
+            people={people}
+            links={links.filter(link => people.some(item => item.id === link.manager_id))}
+            showUnassigned
+            editableLayout
+            layoutKey={departmentId}
+            selected={selected}
+            onSelect={(id, options = {}) => {
+              setSelected(id);
+              if (options.openPanel !== false) setMembersOpen(true);
+            }}
+            onAssignManager={assignManagerFromMap}
+            canAssignManager={canAssignManager}
+            connectMode={connectMode}
+            onConnectModeChange={setConnectMode}
+            connectSourceId={connectSourceId}
+            onConnectSourceChange={setConnectSourceId}
+            dirty={dirty}
+            pendingCount={pending.length}
+            saving={busy}
+            onSave={save}
+            onDiscard={() => { setDraft({}); setError(null); }}
+          />
         </div>
         <div className="reporting-editor" ref={editor} hidden={!membersOpen}>
           <div className="reporting-settings-heading"><h3>Person & reporting</h3><button type="button" className="icon-button" aria-label="Close person settings" onClick={() => setMembersOpen(false)}><X size={19} /></button></div>
@@ -254,7 +341,20 @@ export default function DepartmentReporting({ data, managedDepartmentIds = null,
               </select>
             </Field>
             <fieldset disabled={busy} className="reporting-manager-picker">
-              <legend>Reports to</legend>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                <legend style={{ margin: 0 }}>Reports to</legend>
+                <button
+                  type="button"
+                  className="org-quick-connect-link"
+                  onClick={() => {
+                    setConnectSourceId(person.id);
+                    setConnectMode(true);
+                    setMembersOpen(false);
+                  }}
+                >
+                  <Link2 size={12} />Pick on map
+                </button>
+              </div>
               <div className="manager-options">
                 {candidates.map(manager => {
                   const checked = currentManagers.includes(manager.id);

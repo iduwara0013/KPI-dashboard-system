@@ -72,7 +72,7 @@ export function buildDepartmentSummaryHtml(summary, logoUrl = '/cpstl-logo.png',
       <td class="c-center">${esc(person.responsibility_count ?? 0)}</td>
       <td class="c-num"><strong>${esc(fmtPct(person.confirmed_completion))}</strong></td>
       <td class="c-num">${esc(fmtPct(person.timeliness_score))}</td>
-      <td class="c-num">${Number(person.deduction_total_pct || 0) > 0 ? `-${Number(person.deduction_total_pct)}% (${person.deduction_count})` : '0%'}</td>
+      <td class="c-num">${Number(person.deduction_total_pct || 0) > 0 ? `-${Number(person.deduction_total_pct)}% (${Number(person.deduction_count || 0)})` : '0%'}</td>
       <td class="c-center">${esc(person.monthly_approved ?? 0)} / ${esc(person.monthly_submissions ?? 0)}</td>
     </tr>
   `).join('');

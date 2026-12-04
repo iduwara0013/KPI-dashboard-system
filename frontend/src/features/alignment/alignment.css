@@ -498,3 +498,79 @@
   align-items: center;
   gap: 8px;
 }
+
+/* ── Dark Mode Support for KPI Alignment & Trace Modals ─────── */
+[data-theme="dark"] .alignment-parent-card,
+[data-theme="dark"] .alignment-group,
+[data-theme="dark"] .alignment-child-row,
+[data-theme="dark"] .trace-node-card,
+[data-theme="dark"] .trace-rc-item,
+[data-theme="dark"] .owned-kpi-row {
+  background: var(--theme-surface, #14243a);
+  border-color: var(--theme-line, #2d4058);
+  color: var(--theme-ink, #e0eaf6);
+}
+
+[data-theme="dark"] .alignment-group-head,
+[data-theme="dark"] .alignment-search,
+[data-theme="dark"] .alignment-own-blend,
+[data-theme="dark"] .alignment-weight-box,
+[data-theme="dark"] .trace-summary-banner,
+[data-theme="dark"] .trace-node-meta {
+  background: var(--theme-raised, #192c43);
+  border-color: var(--theme-line, #2d4058);
+  color: var(--theme-ink, #e0eaf6);
+}
+
+[data-theme="dark"] .alignment-search input,
+[data-theme="dark"] .alignment-own-blend input,
+[data-theme="dark"] .alignment-weight-box input {
+  background: var(--theme-surface, #14243a);
+  border-color: var(--theme-line, #2d4058);
+  color: var(--theme-ink, #e0eaf6);
+}
+
+[data-theme="dark"] .alignment-child-row.is-selected {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+[data-theme="dark"] .alignment-summary-bar.is-valid {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+
+[data-theme="dark"] .alignment-summary-bar.is-invalid {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+[data-theme="dark"] .alignment-upward-note {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.32);
+  color: #bfdbfe;
+}
+
+[data-theme="dark"] .trace-root-causes {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(251, 191, 36, 0.32);
+  color: #fde68a;
+}
+
+[data-theme="dark"] .alignment-parent-card small,
+[data-theme="dark"] .alignment-group-head small,
+[data-theme="dark"] .alignment-child-row small,
+[data-theme="dark"] .trace-node-card small,
+[data-theme="dark"] .owned-kpi-row small {
+  color: var(--theme-muted, #a3b5ca);
+}
+
+[data-theme="dark"] .trace-score-val.is-high { color: #6ee7b7; }
+[data-theme="dark"] .trace-score-val.is-mid { color: #fcd34d; }
+[data-theme="dark"] .trace-score-val.is-low { color: #fca5a5; }
+[data-theme="dark"] .trace-badge--critical,
+[data-theme="dark"] .trace-badge--high { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+[data-theme="dark"] .trace-badge--medium { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
+[data-theme="dark"] .trace-badge--info { background: rgba(59, 130, 246, 0.22); color: #93c5fd; }

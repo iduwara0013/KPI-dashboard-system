@@ -209,6 +209,13 @@
   color: #b45309;
 }
 
+[data-theme="dark"] .task-group-pill--finance { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+[data-theme="dark"] .task-group-pill--customer { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+[data-theme="dark"] .task-group-pill--internal { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+[data-theme="dark"] .task-group-pill--learning { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
+[data-theme="dark"] .task-group-status-chip--done { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+[data-theme="dark"] .task-group-status-chip--warn { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+
 .task-group-right {
   display: flex;
   align-items: center;

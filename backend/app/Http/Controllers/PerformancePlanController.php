@@ -440,6 +440,32 @@ class PerformancePlanController extends Controller
             $document = $this->document($record);
             $assignmentIds = DB::table('work_assignments')->where('plan_id', $plan)->select('id');
             $taskIds = DB::table('delivery_tasks')->whereIn('assignment_id', $assignmentIds)->select('id');
+            $taskSubmissionIds = DB::table('task_submissions')->whereIn('task_id', $taskIds)->pluck('id')->all();
+            $monthlySubmissionIds = DB::table('monthly_kpi_submissions')->where('plan_id', $plan)->pluck('id')->all();
+            $storedPaths = DB::table('source_documents')->where('plan_id', $plan)->pluck('stored_path')->all();
+            if ($taskSubmissionIds !== []) {
+                $storedPaths = array_merge(
+                    $storedPaths,
+                    DB::table('evidence_attachments')->where('attachable_type', 'task_submission')->whereIn('attachable_id', $taskSubmissionIds)->pluck('stored_path')->all()
+                );
+                DB::table('evidence_attachments')->where('attachable_type', 'task_submission')->whereIn('attachable_id', $taskSubmissionIds)->delete();
+            }
+            if ($monthlySubmissionIds !== []) {
+                $storedPaths = array_merge(
+                    $storedPaths,
+                    DB::table('evidence_attachments')->where('attachable_type', 'monthly_kpi_submission')->whereIn('attachable_id', $monthlySubmissionIds)->pluck('stored_path')->all()
+                );
+                DB::table('evidence_attachments')->where('attachable_type', 'monthly_kpi_submission')->whereIn('attachable_id', $monthlySubmissionIds)->delete();
+            }
+            if ($storedPaths !== []) {
+                DB::afterCommit(function () use ($storedPaths): void {
+                    foreach (array_unique(array_filter($storedPaths)) as $path) {
+                        if (\Illuminate\Support\Facades\Storage::disk('local')->exists($path)) {
+                            \Illuminate\Support\Facades\Storage::disk('local')->delete($path);
+                        }
+                    }
+                });
+            }
             DB::table('kpi_handoff_activities')->whereIn('handoff_id', $details['handoff_ids'])->delete();
             DB::table('kpi_handoffs')->whereIn('id', $details['handoff_ids'])->delete();
             DB::table('delivery_work_periods')->whereIn('assignment_id', $assignmentIds)->delete();
@@ -548,7 +574,7 @@ class PerformancePlanController extends Controller
             'owner_id' => ['required', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
             'year' => ['required', 'integer', 'between:2000,2100'],
             'revision' => [$updating ? 'required' : 'nullable', 'integer', 'min:1'],
-            'kpas' => ['present', 'array', 'max:20'],
+            'kpas' => ['present', 'array', 'max:50'],
             'kpas.*.code' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
             'kpas.*.title' => ['required', 'string', 'max:1000'],
             'kpas.*.department_id' => ['required', 'integer', 'exists:departments,id'],
@@ -590,8 +616,8 @@ class PerformancePlanController extends Controller
                 throw ValidationException::withMessages(['kpas' => 'Each KPA, KPI, activity and sub activity must have a different item ID.']);
             }
             $codes[$item['code']] = true;
-            if (count($codes) > 1000) {
-                throw ValidationException::withMessages(['kpas' => 'A plan can contain up to 1,000 items.']);
+            if (count($codes) > 2000) {
+                throw ValidationException::withMessages(['kpas' => 'A plan can contain up to 2,000 items.']);
             }
             $item['weight'] = isset($item['weight']) ? round((float) $item['weight'], 4) : null;
             if (isset($item['target_value'])) {
@@ -660,21 +686,34 @@ class PerformancePlanController extends Controller
         };
         $checkWeights($document['kpas'], 'Personal plan KPA allocation');
         foreach ($document['kpas'] as $kpa) {
-            $checkWeights($kpa['kpis'], $kpa['code'].' KPI allocation');
+            $kpaWeight = (float) ($kpa['weight'] ?? 0);
+            if (! empty($kpa['kpis'])) {
+                if ($kpaWeight > 0) {
+                    $checkWeights($kpa['kpis'], $kpa['code'].' KPI allocation');
+                }
+            } elseif ($kpaWeight > 0) {
+                $issues[] = $kpa['code'].' KPI allocation: add at least one item.';
+            }
             foreach ($kpa['kpis'] as $kpi) {
-                if ($kpi['target_value'] === null || ! $kpi['target_unit']) {
-                    $issues[] = $kpi['code'].': enter a target value and unit.';
+                $kpiWeight = (float) ($kpi['weight'] ?? 0);
+                // Target value and unit are optional; only require a unit when a value is entered.
+                if ($kpi['target_value'] !== null && ! $kpi['target_unit']) {
+                    $issues[] = $kpi['code'].': choose a unit for the target value.';
                 }
-                if (! $kpi['frequency'] || ! $kpi['direction']) {
-                    $issues[] = $kpi['code'].': choose monitoring frequency and target direction.';
+                if (! $kpi['frequency']) {
+                    $issues[] = $kpi['code'].': choose monitoring frequency.';
                 }
-                $checkWeights($kpi['activities'], $kpi['code'].' activity allocation');
-                foreach ($kpi['activities'] as $activity) {
-                    if (! empty($activity['sub_activities'])) {
-                        $checkWeights($activity['sub_activities'], $activity['code'].' sub activity allocation');
-                        foreach ($activity['sub_activities'] as $subActivity) {
-                            if (! empty($activity['due_date']) && ! empty($subActivity['due_date']) && $subActivity['due_date'] > $activity['due_date']) {
-                                $issues[] = $subActivity['code'].': sub activity due date must be on or before its activity due date.';
+                if (! empty($kpi['activities'])) {
+                    if ($kpaWeight > 0 && $kpiWeight > 0) {
+                        $checkWeights($kpi['activities'], $kpi['code'].' activity allocation');
+                    }
+                    foreach ($kpi['activities'] as $activity) {
+                        if (! empty($activity['sub_activities'])) {
+                            $checkWeights($activity['sub_activities'], $activity['code'].' sub activity allocation');
+                            foreach ($activity['sub_activities'] as $subActivity) {
+                                if (! empty($activity['due_date']) && ! empty($subActivity['due_date']) && $subActivity['due_date'] > $activity['due_date']) {
+                                    $issues[] = $subActivity['code'].': sub activity due date must be on or before its activity due date.';
+                                }
                             }
                         }
                     }

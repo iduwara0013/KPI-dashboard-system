@@ -469,7 +469,7 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
         </> : page === 'activities' ? <AssignedActivities rows={activities} allRows={data.managed} delegatedKpis={data.delegated_kpis} person={person} department={department} query={query.trim()} onAction={(kind, parent, task) => {
           if (kind === 'source-docs') setSourceDocsTarget({ workAssignmentId: parent.work_assignment_id ?? parent.id, taskId: parent.task_branch ? parent.id : null, activityTitle: parent.activity });
           else setModal(['breakdown', 'activity-owner'].includes(kind) ? { kind, parent } : { kind, task: { ...task, parent } });
-        }} /> : page === 'team' ? <TeamWork key={`team-${effectiveTeamOwner}`} initialOwner={effectiveTeamOwner} allTasks={allTeamTasks} tasks={teamTasks} people={[...data.people, ...data.employees]} supervisedScores={data.supervised_scores || {}} person={person} department={department} query={query.trim()} onReview={task => setModal({ kind: 'review', task })} onSetScore={task => setModal({ kind: 'score', task })} onDeduct={task => setModal({ kind: 'deduct', task })} onSourceDocs={task => setSourceDocsTarget({ workAssignmentId: task.parent?.work_assignment_id ?? task.parent?.id ?? task.assignment_id, taskId: task.id, activityTitle: task.title })} onHistory={task => setModal({ kind: 'history', task })} onScorecard={member => setScorecard(member)} /> : <section className="panel"><div className="panel-heading"><div><h2>{page === 'reviews' ? 'Awaiting your review' : 'Tasks assigned to me'} <span className="count-label">{page === 'reviews' ? reviews.length : tasks.length}</span></h2><p>{page === 'reviews' ? 'Review work assigned by you and confirm its completion' : 'Grouped by KPA — open a KPA to view and submit its tasks'}</p></div></div>{!(page === 'reviews' ? reviews : tasks).length ? <Empty icon={page === 'reviews' ? CheckCircle2 : ClipboardList} title={page === 'reviews' ? 'No submissions awaiting your review' : 'No tasks in this scope'} text={page === 'reviews' ? 'Completed work appears here after the task owner submits it.' : 'Your manager will allocate tasks to you from their assigned activities.'} /> : <GroupedTaskList tasks={page === 'reviews' ? reviews : tasks} ownedPlanKpis={data.owned_plan_kpis || []} reviewing={page === 'reviews'} person={person} department={department} submissionsFor={submissionsFor} searchQuery={query} onTaskAction={(kind, task) => {
+        }} /> : page === 'team' ? <TeamWork key={`team-${effectiveTeamOwner}`} initialOwner={effectiveTeamOwner} allTasks={allTeamTasks} tasks={teamTasks} people={[...data.people, ...data.employees]} supervisedScores={data.supervised_scores || {}} person={person} department={department} query={query.trim()} onReview={task => setModal({ kind: 'review', task })} onSetScore={task => setModal({ kind: 'score', task })} onDeduct={task => setModal({ kind: 'deduct', task })} onSourceDocs={task => setSourceDocsTarget({ workAssignmentId: task.parent?.work_assignment_id ?? task.parent?.id ?? task.assignment_id, taskId: task.id, activityTitle: task.title })} onHistory={task => setModal({ kind: 'history', task })} onScorecard={canFeature(session, 'scorecard') ? member => setScorecard(member) : undefined} /> : <section className="panel"><div className="panel-heading"><div><h2>{page === 'reviews' ? 'Awaiting your review' : 'Tasks assigned to me'} <span className="count-label">{page === 'reviews' ? reviews.length : tasks.length}</span></h2><p>{page === 'reviews' ? 'Review work assigned by you and confirm its completion' : 'Grouped by KPA — open a KPA to view and submit its tasks'}</p></div></div>{!(page === 'reviews' ? reviews : tasks).length ? <Empty icon={page === 'reviews' ? CheckCircle2 : ClipboardList} title={page === 'reviews' ? 'No submissions awaiting your review' : 'No tasks in this scope'} text={page === 'reviews' ? 'Completed work appears here after the task owner submits it.' : 'Your manager will allocate tasks to you from their assigned activities.'} /> : <GroupedTaskList tasks={page === 'reviews' ? reviews : tasks} ownedPlanKpis={data.owned_plan_kpis || []} reviewing={page === 'reviews'} person={person} department={department} submissionsFor={submissionsFor} searchQuery={query} onTaskAction={(kind, task) => {
           if (kind === 'source-docs') setSourceDocsTarget({ workAssignmentId: task.parent?.work_assignment_id ?? task.parent?.id ?? task.assignment_id, taskId: task.id, activityTitle: task.title });
           else if (kind === 'breakdown') setModal({ kind, parent: { ...task.parent, id: task.id, version: task.version, activity: task.title, task_branch: true, tasks: task.children, breakdown_locked: task.breakdown_locked || !task.can_divide } });
           else setModal({ kind, task });
@@ -483,7 +483,7 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
     {modal && <Modal className="delivery-modal" icon={modal.kind === 'breakdown' ? Users : modal.kind === 'progress' ? Target : modal.kind === 'submit' ? Send : modal.kind === 'review' ? FileCheck2 : modal.kind === 'score' ? SlidersHorizontal : modal.kind === 'deduct' ? MinusCircle : ClipboardList} title={modal.kind === 'activity-owner' ? 'Assign activity' : modal.kind === 'forward' ? (modal.kpi?.forwarded_handoff_id ? 'Edit KPI assignment' : 'Assign full KPI') : modal.kind === 'breakdown' ? 'Activity task breakdown' : modal.kind === 'deadline' ? 'Approve deadline extension' : modal.kind === 'progress' ? 'Update reported progress' : modal.kind === 'submit' ? 'Submit completed work' : modal.kind === 'review' ? 'Review task submission' : modal.kind === 'score' ? 'Update task marks (%)' : modal.kind === 'deduct' ? 'Deduct marks' : 'Evidence & review history'} subtitle={modal.kpi?.kpi_title || modal.parent?.activity || modal.task?.title} onClose={() => setModal(null)}>{modal.kind === 'activity-owner' ? <ActivityAssignmentForm parent={modal.parent} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'forward' ? <KpiHandoffForm kpi={modal.kpi} people={data.employees} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'breakdown' ? <BreakdownForm parent={modal.parent} data={data} session={session} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'score' ? <SupervisorScoreForm task={modal.task} person={person} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'deduct' ? <SupervisorDeductForm task={modal.task} person={person} onClose={() => setModal(null)} onSaved={saved} /> : modal.kind === 'history' ? <><SubmissionHistory rows={submissionsFor(modal.task)} person={person} /><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setModal(null)}>Close</button></div></> : <TaskAction kind={modal.kind} task={modal.task} submissions={submissionsFor(modal.task)} person={person} onClose={() => setModal(null)} onSaved={saved} />}</Modal>}
     {scorecard && <Suspense fallback={null}><ScorecardModal ownerId={Number(scorecard.id)} ownerName={scorecard.name} initialYear={personalYear || new Date().getFullYear()} onClose={() => setScorecard(null)} /></Suspense>}
     {sourceDocsTarget && <Suspense fallback={null}><SourceDocumentUploadModal workAssignmentId={sourceDocsTarget.workAssignmentId} taskId={sourceDocsTarget.taskId} activityTitle={sourceDocsTarget.activityTitle} onClose={() => setSourceDocsTarget(null)} onUploaded={msg => setToast(msg || 'Source documents updated.')} /></Suspense>}
-    {traceTarget && <Suspense fallback={null}><KpiTraceModal planId={traceTarget.planId} kpiCode={traceTarget.kpiCode} title={traceTarget.title} onClose={() => setTraceTarget(null)} onScorecard={member => setScorecard(member)} /></Suspense>}
+    {traceTarget && <Suspense fallback={null}><KpiTraceModal planId={traceTarget.planId} kpiCode={traceTarget.kpiCode} title={traceTarget.title} onClose={() => setTraceTarget(null)} onScorecard={canFeature(session, 'scorecard') ? member => setScorecard(member) : undefined} /></Suspense>}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></button></div>}
   </div>;
 }
@@ -501,7 +501,7 @@ function SupervisorScoreForm({ task, person, onClose, onSaved }) {
 
   async function submit(event) {
     event.preventDefault();
-    if (!validScore) return;
+    if (saving || !validScore) return;
     setSaving(true);
     setError(null);
     try {
@@ -510,6 +510,7 @@ function SupervisorScoreForm({ task, person, onClose, onSaved }) {
         body: {
           score: numScore,
           reason: reason.trim() || null,
+          ...(task.version ? { version: Number(task.version) } : {}),
         },
       });
       await onSaved(result.message || `Task marks updated to ${numScore}%.`);
@@ -553,7 +554,7 @@ function SupervisorScoreForm({ task, person, onClose, onSaved }) {
         </div>
       </div>
       <div className="modal-footer" style={{ padding: '18px 34px' }}>
-        <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Cancel</button>
         <button type="submit" className="btn btn-primary" disabled={saving || !validScore}>
           <CheckCircle2 size={16} />{saving ? 'Saving…' : `Save ${validScore ? numScore : 0}%`}
         </button>
@@ -576,6 +577,7 @@ function SupervisorDeductForm({ task, person, onClose, onSaved }) {
 
   async function submit(event) {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
     setError(null);
     try {
@@ -631,7 +633,7 @@ function SupervisorDeductForm({ task, person, onClose, onSaved }) {
         </Field>
       </div>
       <div className="modal-footer" style={{ padding: '18px 34px' }}>
-        <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>Cancel</button>
         <button type="submit" className="btn btn-primary" disabled={saving || !title.trim() || !reason.trim()}>
           <MinusCircle size={16} />{saving ? 'Recording…' : `Deduct ${pct || 0}%`}
         </button>

@@ -104,12 +104,20 @@ test('buildScorecardHtml escapes user text and includes totals and dynamic signa
   assert.match(html, /Source Document for Evaluation/);
   assert.match(html, /<td class="center target-cell">—<\/td>/);
   assert.match(html, /<th>KPI Measures<\/th>/);
-  assert.match(html, /<th>Self Evaluation<\/th>/);
-  assert.match(html, /<td class="center self-eval-cell">&nbsp;<\/td>/);
+  assert.match(html, /<th>Self Evaluation<\/th>\s*<th>Supervisor<\/th>/);
+  assert.doesNotMatch(html, /<th>Achieved %<\/th>/);
+  assert.match(html, /<td class="center self-eval-cell">&nbsp;<\/td>\s*<td class="center self-eval-cell">&nbsp;<\/td>/);
   assert.doesNotMatch(html, /<th>KPA %<\/th>/);
   assert.doesNotMatch(html, /<th>KPI %<\/th>/);
   assert.doesNotMatch(html, /Additional \/ Extra Work \(Bonus Marks\)/);
   assert.match(html, /Monitoring Frequency:/);
+  assert.match(html, /PERFORMANCE APPRAISAL 2026/);
+  assert.match(html, /Annexure 9 \(Option I\)/);
+  assert.match(html, /MARKS - 5 MARKS X 6 COMPETENCIES = TOTAL 30/);
+  assert.match(html, /Total Score for KPI's<\/td>\s*<td class="app-center app-total-score-cell">&nbsp;<\/td>/);
+  assert.match(html, /Total Score for Competencies<\/td>\s*<td class="app-center app-total-score-cell">&nbsp;<\/td>/);
+  assert.match(html, /<strong>Total Achieved Score<\/strong><\/td>\s*<td class="app-center app-total-score-cell">&nbsp;<\/td>/);
+  assert.match(html, /To be completed by HR before the evaluation/);
 });
 
 test('buildScorecardHtml renders separate Additional / Extra Work bonus table when present', () => {

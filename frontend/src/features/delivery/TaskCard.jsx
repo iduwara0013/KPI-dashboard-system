@@ -6,7 +6,7 @@ import { Progress, TaskBadge } from './DeliveryUi.jsx';
 import { pct, editable } from './deliveryFormat.js';
 import './task-cards.css';
 
-export default function TaskCard({ task, reviewing, person, department, submissions, onAction, readOnly = false }) {
+export default function TaskCard({ task, reviewing, person, department, submissions, onAction, readOnly = false, showSourceDocs = true }) {
   readOnly = readOnly || Number(task.replacement?.fraction || 0) >= 1;
   const confirmed = Number(Number(task.confirmed_progress || 0).toFixed(2));
   const due = task.timeliness?.due_date || task.due_date || task.parent.due_date;
@@ -45,7 +45,7 @@ export default function TaskCard({ task, reviewing, person, department, submissi
         {/* LEGACY TASK-DIVISION (commented out per request — uncomment to re-enable downward task splitting):
         {!reviewing && !readOnly && (task.has_children || task.can_divide) && <button className="btn btn-secondary" disabled={!task.has_children && task.breakdown_locked} onClick={() => onAction('breakdown')}><Users size={16} />{task.has_children ? 'View work breakdown' : 'Divide work'}</button>}
         */}
-        <button type="button" className="btn btn-secondary" onClick={() => onAction('source-docs')}><FolderOpen size={15} />Source documents</button>
+        {showSourceDocs && <button type="button" className="btn btn-secondary" onClick={() => onAction('source-docs')}><FolderOpen size={15} />Source documents</button>}
         <button className="text-button task-card-history" onClick={() => onAction('history')}><Eye size={16} />Evidence & review history</button>
       </div>
     </aside>

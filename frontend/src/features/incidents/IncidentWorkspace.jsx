@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowRight, CheckCircle2, Clock3, LoaderCircle, Paperclip,
   Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Badge, Empty, ErrorBox, Field, Modal } from '../../components/ui.jsx';
+import { safeHref } from '../../utils/safeHref.js';
 import './incidents.css';
 
 const statusMeta = {
@@ -35,18 +36,22 @@ export default function IncidentWorkspace({ session, embedded = true }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [kindFilter, setKindFilter] = useState('all');
   const [slaOnly, setSlaOnly] = useState(false);
+  const [deductedOnly, setDeductedOnly] = useState(false);
   const [modal, setModal] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const requestSeq = useRef(0);
 
   async function load() {
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
-      setData(await request('/incidents/workspace'));
+      const res = await request('/incidents/workspace');
+      if (seq === requestSeq.current) setData(res);
     } catch (err) {
-      setError(err);
+      if (seq === requestSeq.current) setError(err);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }
 
@@ -78,12 +83,13 @@ export default function IncidentWorkspace({ session, embedded = true }) {
       || (statusFilter === 'active' ? ['open', 'acknowledged'].includes(item.status) : item.status === statusFilter);
     const matchesKind = kindFilter === 'all' || item.kind === kindFilter;
     const matchesSla = !slaOnly || Boolean(item.sla_breached);
+    const matchesDeducted = !deductedOnly || (item.status === 'closed' && Number(item.deduction_pct) > 0);
     const q = query.trim().toLowerCase();
     const matchesQuery = !q || [
       item.title, item.description, item.affected_department_name, item.responsible_department_name,
       item.activity_title, item.reported_by_name, item.responsible_user_name,
     ].some(v => String(v || '').toLowerCase().includes(q));
-    return matchesStatus && matchesKind && matchesSla && matchesQuery;
+    return matchesStatus && matchesKind && matchesSla && matchesDeducted && matchesQuery;
   });
 
   const openCount = incidents.filter(i => ['open', 'acknowledged'].includes(i.status)).length;
@@ -91,13 +97,14 @@ export default function IncidentWorkspace({ session, embedded = true }) {
   const deductionCount = incidents.filter(i => i.status === 'closed' && Number(i.deduction_pct) > 0).length;
   const incidentOnlyCount = incidents.filter(i => i.kind !== 'deduction').length;
   const directDeductionCount = incidents.filter(i => i.kind === 'deduction').length;
-  const hasActiveFilters = Boolean(query.trim()) || statusFilter !== 'all' || kindFilter !== 'all' || slaOnly;
+  const hasActiveFilters = Boolean(query.trim()) || statusFilter !== 'all' || kindFilter !== 'all' || slaOnly || deductedOnly;
 
   function resetFilters() {
     setQuery('');
     setStatusFilter('all');
     setKindFilter('all');
     setSlaOnly(false);
+    setDeductedOnly(false);
   }
 
   return <div className={`incidents-workspace ${embedded ? 'workspace-embedded' : ''}`}>
@@ -168,10 +175,10 @@ export default function IncidentWorkspace({ session, embedded = true }) {
 
           <button
             type="button"
-            className={`inc-metric ${kindFilter === 'deduction' ? 'is-active' : ''}`}
+            className={`inc-metric ${deductedOnly ? 'is-active' : ''}`}
             onClick={() => {
               setSlaOnly(false);
-              setKindFilter(prev => prev === 'deduction' ? 'all' : 'deduction');
+              setDeductedOnly(prev => !prev);
             }}
           >
             <span className="inc-metric-head">
@@ -356,11 +363,14 @@ export default function IncidentWorkspace({ session, embedded = true }) {
 
                   {Array.isArray(item.attachments) && item.attachments.length > 0 && (
                     <div className="incident-attachments">
-                      {item.attachments.map(att => (
-                        <a key={att.id} className="incident-attachment-link" href={att.url} target="_blank" rel="noopener noreferrer">
-                          <Paperclip size={13} /> {att.original_name} ({Math.max(1, Math.round((att.size_bytes || 0) / 1024))} KB)
-                        </a>
-                      ))}
+                      {item.attachments.map(att => {
+                        const href = safeHref(att.url, { allowRelative: true });
+                        return href ? (
+                          <a key={att.id} className="incident-attachment-link" href={href} target="_blank" rel="noopener noreferrer">
+                            <Paperclip size={13} /> {att.original_name} ({Math.max(1, Math.round((att.size_bytes || 0) / 1024))} KB)
+                          </a>
+                        ) : null;
+                      })}
                     </div>
                   )}
 

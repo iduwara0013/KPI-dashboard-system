@@ -52,7 +52,8 @@ export async function request(path, options = {}, retry = true) {
       },
       body: multipart || options.body === undefined ? options.body : JSON.stringify(options.body),
     });
-  } catch {
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
     throw new ApiError('The server could not be reached. Check that the Laravel API is running.');
   }
   if (response.status === 419 && retry) {
@@ -64,4 +65,27 @@ export async function request(path, options = {}, retry = true) {
   if (response.status === 401 && !publicRequest) throw requireAuthentication();
   if (!response.ok) throw new ApiError(data.message || 'The request could not be completed.', data.errors, response.status);
   return data;
+}
+
+export async function requestBlob(url, options = {}) {
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      credentials: 'same-origin',
+      headers: {
+        ...(expectedIdentity ? { 'X-Workspace-User': expectedIdentity.id } : {}),
+        ...options.headers,
+      },
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new ApiError('The server could not be reached. Check that the Laravel API is running.');
+  }
+  if (response.status === 401) throw requireAuthentication();
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(data.message || 'Could not download file.', data.errors, response.status);
+  }
+  return { blob: await response.blob(), disposition: response.headers.get('Content-Disposition') || '' };
 }

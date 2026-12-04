@@ -500,8 +500,8 @@ export default function DeliveryOverview({
                 {mixDel > 0 && <span className="del-ov-mix-del" style={{ width: `${mixDelPct}%` }} />}
               </div>
               <div className="del-ov-mix-foot">
-                <span><strong style={{ color: '#0f766e' }}>{mixOp}</strong> operational / SLA ({mixOpPct}%)</span>
-                <span><strong style={{ color: '#2563eb' }}>{mixDel}</strong> delivery ({mixDelPct}%)</span>
+                <span><strong style={{ color: 'var(--theme-green, #0f766e)' }}>{mixOp}</strong> operational / SLA ({mixOpPct}%)</span>
+                <span><strong style={{ color: 'var(--theme-ink, #2563eb)' }}>{mixDel}</strong> delivery ({mixDelPct}%)</span>
               </div>
             </div>
           </article>

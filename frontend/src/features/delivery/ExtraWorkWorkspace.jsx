@@ -12,6 +12,7 @@ import TaskAction from './TaskAction.jsx';
 import BreakdownForm from './BreakdownForm.jsx';
 import SubmissionHistory from './SubmissionHistory.jsx';
 import { weightedTimeliness } from './timeliness.js';
+import { safeJsonParse } from '../../utils/safeHref.js';
 import './extra-work.css';
 
 const same = (a, b) => String(a) === String(b);
@@ -224,7 +225,7 @@ export default function ExtraWorkWorkspace({ session, plannedHref, onPlanned, on
             </div>
           ) : (
             <div className="ew-content-padded">
-              {tasks.map(task => <TaskCard key={task.id} task={task} reviewing={view === 'reviews'} readOnly={!task.assignee_eligible} person={person} department={departmentName} submissions={submissionsFor(task)} onAction={kind => action(kind, task)} />)}
+              {tasks.map(task => <TaskCard key={task.id} task={task} reviewing={view === 'reviews'} readOnly={!task.assignee_eligible} showSourceDocs={false} person={person} department={departmentName} submissions={submissionsFor(task)} onAction={kind => action(kind, task)} />)}
             </div>
           )}
         </div>
@@ -297,13 +298,13 @@ export default function ExtraWorkWorkspace({ session, plannedHref, onPlanned, on
         <>
           <div className="modal-body person-modal-body">
             {modal.versions.map(version => {
-              const snapshot = JSON.parse(version.snapshot);
+              const snapshot = safeJsonParse(version.snapshot, { assignment: {}, before: {}, after: {} });
               return (
                 <article className="extra-work-version" key={version.id}>
                   <strong>{version.event === 'assigned' ? 'Work assigned' : 'Weight change approved'} · v{version.version}</strong>
                   <p>{version.actor_name} · {version.reason || 'Initial assignment'}</p>
-                  <p>Weight: {Number(snapshot.assignment.weight)} · {String(version.created_at).slice(0, 16)} UTC</p>
-                  <p>Department extra-work completion: {percent(snapshot.before.confirmed_completion)} → {percent(snapshot.after.confirmed_completion)}</p>
+                  <p>Weight: {Number(snapshot.assignment?.weight || 0)} · {String(version.created_at).slice(0, 16)} UTC</p>
+                  <p>Department extra-work completion: {percent(snapshot.before?.confirmed_completion)} → {percent(snapshot.after?.confirmed_completion)}</p>
                 </article>
               );
             })}
@@ -330,7 +331,9 @@ function ExtraWorkForm({ data, row, onClose, onSaved }) {
   const set = (field, value) => setForm(previous => ({ ...previous, [field]: value }));
 
   async function submit(event) {
-    event.preventDefault(); setBusy(true); setError(null);
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setError(null);
     try {
       const result = await request(row ? `/extra-work/assignments/${row.id}/weight` : '/extra-work/assignments', {
         method: row ? 'PUT' : 'POST',

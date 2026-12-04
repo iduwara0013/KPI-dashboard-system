@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { BarChart3, Users, X } from 'lucide-react';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
@@ -66,24 +66,35 @@ export function ErrorBox({ error }) {
   const messages = error.errors ? Object.values(error.errors).flat() : [];
   return <div className="error-box" role="alert">{messages.length ? <ul>{messages.map((m, i) => <li key={i}>{m}</li>)}</ul> : error.message || String(error)}</div>;
 }
-export function Field({ label, children, hint, required }) {
-  return <label className="field"><span>{label}{required && <span className="required"> *</span>}</span>{children}{hint && <small>{hint}</small>}</label>;
+export function Field({ label, children, hint, error, required }) {
+  return <label className="field"><span>{label}{required && <span className="required"> *</span>}</span>{children}{error ? <small className="field-error" role="alert">{error}</small> : hint && <small>{hint}</small>}</label>;
 }
+
+let openModalCount = 0;
 
 export function Modal({ title, subtitle, onClose, children, className = '', backdropClassName = '', icon: Icon }) {
   const dialogRef = useRef();
+  const onCloseRef = useRef(onClose);
+  const titleId = useId();
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
     const previous = document.activeElement;
+    openModalCount += 1;
     document.body.style.overflow = 'hidden';
-    const focusables = () => [...dialogRef.current.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')].filter(x => x.getClientRects().length);
+    const focusables = () => [...(dialogRef.current?.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]') || [])].filter(x => x.getClientRects().length);
     focusables()[0]?.focus();
     function keydown(e) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current?.();
       if (e.key === 'Tab') { const nodes = focusables(); const first = nodes[0], last = nodes.at(-1); if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } }
     }
     document.addEventListener('keydown', keydown);
-    return () => { document.body.style.overflow = ''; document.removeEventListener('keydown', keydown); previous?.focus(); };
+    return () => {
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) document.body.style.overflow = '';
+      document.removeEventListener('keydown', keydown);
+      previous?.focus();
+    };
   }, []);
-  return <div className={`modal-backdrop ${backdropClassName}`.trim()} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className={`modal ${className}`} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><h2 id="modal-title">{Icon && <span className="modal-title-icon"><Icon size={22} /></span>}{title}</h2><p>{subtitle}</p></div><button className="icon-button" type="button" aria-label="Close dialog" onClick={onClose}><X size={21} /></button></div>{children}</section></div>;
+  return <div className={`modal-backdrop ${backdropClassName}`.trim()} onMouseDown={e => { if (e.target === e.currentTarget) onCloseRef.current?.(); }}><section className={`modal ${className}`} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId}><div className="modal-header"><div><h2 id={titleId}>{Icon && <span className="modal-title-icon"><Icon size={22} /></span>}{title}</h2><p>{subtitle}</p></div><button className="icon-button" type="button" aria-label="Close dialog" onClick={() => onCloseRef.current?.()}><X size={21} /></button></div>{children}</section></div>;
 }
 

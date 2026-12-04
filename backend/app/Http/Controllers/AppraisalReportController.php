@@ -80,6 +80,7 @@ class AppraisalReportController extends Controller
         abort_unless($dept, 404);
 
         $snapshotId = DB::transaction(function () use ($request, $dept, $data): int {
+            DB::table('departments')->where('id', $dept->id)->lockForUpdate()->first();
             $exists = DB::table('appraisal_snapshots')
                 ->where('department_id', $dept->id)
                 ->where('year', $data['year'])
@@ -124,10 +125,11 @@ class AppraisalReportController extends Controller
         if ($user->system_role === 'super_admin') {
             return true;
         }
-        if ($user->system_role === 'plan_editor') {
-            abort_unless(RequirePlanningAccess::departmentIds($user)->contains($departmentId), 403, 'Department outside your editor scope.');
-
+        if (RequirePlanningAccess::canEdit($user) && RequirePlanningAccess::departmentIds($user)->contains($departmentId)) {
             return true;
+        }
+        if ($user->system_role === 'plan_editor') {
+            abort(403, 'Department outside your editor scope.');
         }
 
         $isHof = DB::table('department_memberships')

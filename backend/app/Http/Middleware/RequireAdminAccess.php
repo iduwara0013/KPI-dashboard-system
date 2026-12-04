@@ -21,6 +21,12 @@ class RequireAdminAccess
         return (bool) ($user?->is_active && ($user->system_role === 'dept_admin' || UserAccessMatrix::hasRoleGrant((int) $user->id, 'dept_admin')));
     }
 
+    public static function isProtectedAccount(User $target): bool
+    {
+        return in_array($target->system_role, ['super_admin', 'md', 'dept_admin'], true)
+            || UserAccessMatrix::hasRoleGrant((int) $target->id, 'dept_admin');
+    }
+
     /** @return list<int> */
     public static function managedDepartmentIds(User $user): array
     {

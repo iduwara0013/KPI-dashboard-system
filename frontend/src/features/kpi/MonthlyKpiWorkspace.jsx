@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Avatar, Badge, Brand, Empty, ErrorBox, Field, Modal } from '../../components/ui.jsx';
+import { safeHref } from '../../utils/safeHref.js';
 import './monthlyKpi.css';
 
 const statuses = {
@@ -43,7 +44,7 @@ function yearChoices(activeYear) {
 
 function csvCell(value) {
   const raw = String(value ?? '');
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^\s*[=+\-@]|^[\t\r\n]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
@@ -238,7 +239,7 @@ export default function MonthlyKpiWorkspace({ session, embedded = false, notific
     link.href = url;
     link.download = `cpstl-monthly-kpi-${data?.period || `${activePeriod.year}-${activePeriod.month}`}.csv`;
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function renderTable(list, { hideOwner = false } = {}) {
@@ -260,7 +261,7 @@ export default function MonthlyKpiWorkspace({ session, embedded = false, notific
           <tbody>
             {list.map((row, idx) => {
               const key = `${row.plan_id}:${row.kpi_code}`;
-              const [label, tone] = statuses[row.status];
+              const [label, tone] = statuses[row.status] || [row.status || 'Unknown', 'neutral'];
               const points = splitNumberedPoints(row.title);
               const isLong = points.length >= 2 || String(row.title || '').length > 135;
               const isExpanded = expandedRows.has(key);
@@ -587,7 +588,7 @@ export default function MonthlyKpiWorkspace({ session, embedded = false, notific
         )}
       </section>
     </Content>
-    {action && <ResultModal key={action.kind} {...action} month={Number(data.period.slice(5))} period={data.period}
+    {action && data && <ResultModal key={`${action.kind}-${action.row.plan_id}-${action.row.kpi_code}`} {...action} month={Number(data.period.slice(5))} period={data.period}
       onClose={() => setAction(null)} onSaved={message => { setNotice(message); setAction(null); reload(); }} />}
   </div>;
 }
@@ -644,7 +645,7 @@ function ResultModal({ row, kind, month, period, onClose, onSaved }) {
           {kind === 'submit' && <>
             <p className="monthly-kpi-note">Published target for this result is <strong>{format(row.target, row.unit)}</strong> ({row.direction === 'lower' ? 'Lower is better' : 'Higher is better'}).</p>
             {row.source_document && <p className="monthly-kpi-note" style={{ whiteSpace: 'pre-line' }}><strong>Source document for evaluation</strong><br />{row.source_document}</p>}
-            {row.status === 'needs_correction' && <p className="monthly-kpi-note is-warn"><strong>Requested correction</strong><br />{row.history[0].review_note}</p>}
+            {row.status === 'needs_correction' && row.history?.[0]?.review_note && <p className="monthly-kpi-note is-warn"><strong>Requested correction</strong><br />{row.history[0].review_note}</p>}
             <div className="person-form-section">
               <div className="person-form-section-head">
                 <span className="person-form-step">01</span>
@@ -663,7 +664,7 @@ function ResultModal({ row, kind, month, period, onClose, onSaved }) {
           {kind === 'review' && <>
             <p className="monthly-kpi-note">Target <strong>{format(row.target, row.unit)}</strong> · Actual <strong>{format(row.actual, row.unit)}</strong> · Gap <strong>{gapText(row.gap, row.unit)}</strong></p>
             {row.source_document && <p className="monthly-kpi-note" style={{ whiteSpace: 'pre-line' }}><strong>Source document for evaluation</strong><br />{row.source_document}</p>}
-            <Submission item={row.history[0]} unit={row.unit} />
+            {row.history?.[0] && <Submission item={row.history[0]} unit={row.unit} />}
             <div className="person-form-section">
               <div className="person-form-section-head">
                 <span className="person-form-step">01</span>
@@ -683,13 +684,17 @@ function ResultModal({ row, kind, month, period, onClose, onSaved }) {
 }
 
 function Submission({ item, unit }) {
-  const [status, tone] = statuses[item.status];
+  const [status, tone] = statuses[item.status] || [item.status || 'Unknown', 'neutral'];
+  const evidenceHref = safeHref(item.evidence_url);
   return <div className="monthly-kpi-submission">
     <div><strong>Attempt {item.attempt} · {format(item.actual, unit)}</strong><span className={`mkpi-status-pill tone-${tone}`}>{status}</span></div>
     <small>Submitted by {item.submitted_by}{item.created_at && ` · ${item.created_at.slice(0, 10)}`}</small>
     {item.evidence && <p>{item.evidence}</p>}
-    {item.evidence_url && <a href={item.evidence_url} target="_blank" rel="noopener noreferrer">Open evidence link ↗</a>}
-    {Array.isArray(item.attachments) && item.attachments.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>{item.attachments.map(att => <a key={att.id} href={att.url} target="_blank" rel="noopener noreferrer">📎 {att.original_name}</a>)}</div>}
+    {evidenceHref && <a href={evidenceHref} target="_blank" rel="noopener noreferrer">Open evidence link ↗</a>}
+    {Array.isArray(item.attachments) && item.attachments.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>{item.attachments.map(att => {
+      const attHref = safeHref(att.url, { allowRelative: true });
+      return attHref ? <a key={att.id} href={attHref} target="_blank" rel="noopener noreferrer">📎 {att.original_name}</a> : null;
+    })}</div>}
     {item.reviewed_by && <small>Reviewed by {item.reviewed_by}{item.reviewed_at && ` · ${item.reviewed_at.slice(0, 10)}`}</small>}
     {item.review_note && <p>{item.review_note}</p>}
   </div>;

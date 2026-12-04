@@ -378,11 +378,11 @@ class KpiAlignmentController extends Controller
             throw ValidationException::withMessages(['links' => 'Linked team KPI weights (plus supervisor own-work weight) must total exactly 100%. Found '.round($weightSum * 100, 2).'%.']);
         }
 
-        if ($childKeys !== [] && $this->wouldCreateCycle($year, $parentPlanId, $parentKpiCode, $childKeys)) {
-            throw ValidationException::withMessages(['links' => 'Circular KPI alignment detected. Choose downward reporting KPIs only.']);
-        }
-
-        DB::transaction(function () use ($actor, $year, $deptId, $parentPlanId, $parentKpiCode, $parentOwnWeight, $linksInput): void {
+        DB::transaction(function () use ($actor, $year, $deptId, $parentPlanId, $parentKpiCode, $parentOwnWeight, $linksInput, $childKeys): void {
+            DB::table('performance_plans')->where('id', $parentPlanId)->lockForUpdate()->first();
+            if ($childKeys !== [] && $this->wouldCreateCycle($year, $parentPlanId, $parentKpiCode, $childKeys)) {
+                throw ValidationException::withMessages(['links' => 'Circular KPI alignment detected. Choose downward reporting KPIs only.']);
+            }
             $before = DB::table('kpi_alignments')
                 ->where('parent_plan_id', $parentPlanId)
                 ->where('parent_kpi_code', $parentKpiCode)
@@ -442,6 +442,7 @@ class KpiAlignmentController extends Controller
         abort_unless($this->canEditAlignment($actor, $parentPlan, (int) $record->department_id), 403, 'You cannot remove this KPI alignment.');
 
         DB::transaction(function () use ($actor, $record): void {
+            DB::table('performance_plans')->where('id', $record->parent_plan_id)->lockForUpdate()->first();
             DB::table('kpi_alignments')->where('id', $record->id)->delete();
 
             // Re-balance remaining siblings + parent_own_weight to exact 1.0000 if any siblings remain
@@ -449,6 +450,7 @@ class KpiAlignmentController extends Controller
                 ->where('parent_plan_id', $record->parent_plan_id)
                 ->where('parent_kpi_code', $record->parent_kpi_code)
                 ->orderBy('id')
+                ->lockForUpdate()
                 ->get();
             if ($siblings->isNotEmpty()) {
                 $ownW = (float) ($siblings->first()->parent_own_weight ?? 0);
@@ -789,10 +791,11 @@ class KpiAlignmentController extends Controller
             $latestSub = $subs->first();
 
             // 3. Awaiting manager review
-            if ($status === 'submitted' || ($latestSub && $latestSub->decision === null)) {
+            if ($status === 'submitted' || ($latestSub && $latestSub->decision === 'pending')) {
                 $reviewerName = $reviewer->name ?? 'Supervisor';
-                $waitingDays = $latestSub && $latestSub->created_at
-                    ? max(0, (int) Carbon::parse($latestSub->created_at)->diffInDays(now()))
+                $submittedAt = $latestSub?->submitted_at ?? null;
+                $waitingDays = $submittedAt
+                    ? max(0, (int) Carbon::parse($submittedAt)->diffInDays(now()))
                     : 0;
                 $b = [
                     'code' => 'awaiting_review',
@@ -802,7 +805,7 @@ class KpiAlignmentController extends Controller
                 ];
                 $bottlenecks[] = $b;
                 $this->pushRootCause($ctx, $b, $reviewer ?? $owner, $task->title, (int) $plan->year, $confirmed, $chainWeight);
-            } elseif ($latestSub && $latestSub->decision === 'changes_requested') {
+            } elseif ($latestSub && $latestSub->decision === 'needs_changes') {
                 // 4a. Changes requested
                 $b = [
                     'code' => 'changes_requested',
@@ -906,8 +909,8 @@ class KpiAlignmentController extends Controller
         if ($actor->system_role === 'super_admin') {
             return true;
         }
-        if ($actor->system_role === 'plan_editor') {
-            return RequirePlanningAccess::departmentIds($actor)->contains($departmentId);
+        if (RequirePlanningAccess::canEdit($actor) && RequirePlanningAccess::departmentIds($actor)->contains($departmentId)) {
+            return true;
         }
         if ($actor->system_role !== 'member') {
             return false;
@@ -934,8 +937,8 @@ class KpiAlignmentController extends Controller
         if (in_array($actor->system_role, ['super_admin', 'md'], true)) {
             return true;
         }
-        if ($actor->system_role === 'plan_editor') {
-            return RequirePlanningAccess::departmentIds($actor)->contains($departmentId);
+        if (RequirePlanningAccess::canEdit($actor) && RequirePlanningAccess::departmentIds($actor)->contains($departmentId)) {
+            return true;
         }
         if ((int) $plan->owner_id === (int) $actor->id) {
             return true;

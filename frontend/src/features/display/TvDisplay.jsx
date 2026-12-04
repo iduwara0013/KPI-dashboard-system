@@ -171,7 +171,7 @@ export default function TvDisplay({ paused }) {
   }, [year, paused, refreshToken]);
 
   useEffect(() => {
-    window.history.replaceState(null, '', `/display?year=${encodeURIComponent(year)}&department=${encodeURIComponent(department)}&rotate=${rotate ? 1 : 0}`);
+    window.history.replaceState(window.history.state, '', `/display?year=${encodeURIComponent(year)}&department=${encodeURIComponent(department)}&rotate=${rotate ? 1 : 0}`);
   }, [year, department, rotate]);
 
   const departments = data?.departments || [];

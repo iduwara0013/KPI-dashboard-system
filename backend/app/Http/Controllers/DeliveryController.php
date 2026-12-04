@@ -88,7 +88,7 @@ class DeliveryController extends Controller
 
     private function eligibleResult(object $task, object $assignment): bool
     {
-        if (! $task->is_active || (int) $task->generation !== (int) $assignment->delivery_generation) {
+        if (! $task->is_active || (int) $task->assignment_id !== (int) $assignment->id || (int) $task->generation !== (int) $assignment->delivery_generation) {
             return false;
         }
         if ($task->parent_task_id === null) {
@@ -199,7 +199,8 @@ class DeliveryController extends Controller
             ->flatMap(fn ($kpi) => array_map(fn ($row) => ['task_id' => $row['handoff_task_id'], 'link_key' => $kpi['link_key'], 'valid' => $kpi['valid']], $kpi['activities']))->keyBy('task_id');
         $allCoOwners = WorkReadCache::assignmentCoOwners();
         $coAssignmentIds = $allCoOwners->where('user_id', $user)->pluck('work_assignment_id')->map(fn ($id) => (int) $id)->unique()->all();
-        $subordinateIds = $this->supervisedSubordinateIds($user);
+        $subordinateDeptMap = $this->supervisedSubordinateDeptMap($user);
+        $subordinateIds = array_keys($subordinateDeptMap);
         $subordinateSet = array_flip($subordinateIds);
         $allTasksByAsgn = WorkReadCache::activeTasksByAssignment();
         $candidateIds = $allTasksByAsgn->flatten(1)
@@ -328,7 +329,7 @@ class DeliveryController extends Controller
                     $reviews[] = [...$task, 'parent' => $parent];
                     $taskIds[] = $task['id'];
                 }
-                if (! $task['has_children'] && (int) $task['assignee_id'] !== $user && $task['assignee_eligible'] && ((int) $task['reviewer_id'] === $user || isset($subordinateSet[(int) $task['assignee_id']]))) {
+                if (! $task['has_children'] && (int) $task['assignee_id'] !== $user && $task['assignee_eligible'] && ((int) $task['reviewer_id'] === $user || isset($subordinateDeptMap[(int) $task['assignee_id']][(int) $assignment->department_id]))) {
                     $supervisedTasks[] = [
                         ...$task,
                         'parent' => $parent,
@@ -469,29 +470,39 @@ class DeliveryController extends Controller
         ]);
     }
 
-    private function supervisedSubordinateIds(int $managerId): array
+    /** @return array<int, array<int, true>> Map of subordinate user_id => [department_id => true] */
+    private function supervisedSubordinateDeptMap(int $managerId): array
     {
-        return WorkReadCache::remember('delivery:subordinates:'.$managerId, function () use ($managerId): array {
+        return WorkReadCache::remember('delivery:subordinates-by-dept:'.$managerId, function () use ($managerId): array {
             $edges = WorkReadCache::reportingEdges();
             $memberships = WorkReadCache::allMemberships();
-            $queue = [$managerId];
-            $visited = [$managerId => true];
             $result = [];
 
-            while ($queue !== []) {
-                $current = array_shift($queue);
-                foreach ($edges->where('manager_id', $current) as $edge) {
-                    $uid = (int) $edge->user_id;
-                    $deptId = (int) $edge->department_id;
-                    if (! isset($visited[$uid]) && WorkReadCache::isActiveMember($uid, $deptId)) {
-                        $visited[$uid] = true;
-                        $result[] = $uid;
-                        $queue[] = $uid;
+            // Department-scoped BFS down reporting_relationships
+            $deptIds = $edges->where('manager_id', $managerId)
+                ->pluck('department_id')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->all();
+
+            foreach ($deptIds as $deptId) {
+                $deptEdges = $edges->filter(fn ($e) => (int) $e->department_id === $deptId);
+                $queue = [$managerId];
+                $visited = [$managerId => true];
+                while ($queue !== []) {
+                    $current = array_shift($queue);
+                    foreach ($deptEdges->where('manager_id', $current) as $edge) {
+                        $uid = (int) $edge->user_id;
+                        if (! isset($visited[$uid]) && WorkReadCache::isActiveMember($uid, $deptId)) {
+                            $visited[$uid] = true;
+                            $result[$uid][$deptId] = true;
+                            $queue[] = $uid;
+                        }
                     }
                 }
             }
 
-            // Include department members if user is an active HOF
+            // Include department members strictly within departments where user is an active HOF
             foreach ($memberships->where('user_id', $managerId)->where('responsibility', 'hof') as $hofMem) {
                 if (! (bool) $hofMem->dept_active || ! (bool) $hofMem->user_active) {
                     continue;
@@ -499,15 +510,21 @@ class DeliveryController extends Controller
                 $deptId = (int) $hofMem->department_id;
                 foreach ($memberships->where('department_id', $deptId) as $mem) {
                     $uid = (int) $mem->user_id;
-                    if (! isset($visited[$uid]) && (bool) $mem->user_active && $mem->system_role === 'member' && in_array($mem->responsibility, ['hof', 'manager', 'employee'], true)) {
-                        $visited[$uid] = true;
-                        $result[] = $uid;
+                    if ($uid !== $managerId && (bool) $mem->user_active && $mem->system_role === 'member' && in_array($mem->responsibility, ['hof', 'manager', 'employee'], true)) {
+                        $result[$uid][$deptId] = true;
                     }
                 }
             }
 
             return $result;
         });
+    }
+
+    private function canSuperviseInDepartment(int $managerId, int $assigneeId, int $departmentId): bool
+    {
+        $map = $this->supervisedSubordinateDeptMap($managerId);
+
+        return isset($map[$assigneeId][$departmentId]);
     }
 
     public function startPersonalWork(Request $request): JsonResponse
@@ -756,19 +773,22 @@ class DeliveryController extends Controller
             [$parent] = $this->lockAssignment($assignment);
             $parentTaskId = isset($data['parent_task_id']) ? (int) $data['parent_task_id'] : null;
             $branch = $parentTaskId ? DB::table('delivery_tasks')->where('id', $parentTaskId)->lockForUpdate()->first() : null;
-            abort_unless(! $parentTaskId || ($branch && $this->taskEligible($branch, $parent)), 409, 'This task is no longer current.');
+            abort_unless(! $parentTaskId || ($branch && (int) $branch->assignment_id === (int) $parent->id && $this->taskEligible($branch, $parent)), 409, 'This task is no longer current.');
             $user = (int) $request->user()->id;
             $isManagerCoOwner = (int) ($branch?->assignee_id ?? $parent->assignee_id) === $user
-                || DB::table('assignment_co_owners')
+                || (! $branch && DB::table('assignment_co_owners')
                     ->where('work_assignment_id', $assignment)
                     ->where('scope', 'assignment')
                     ->where('user_id', $user)
                     ->where('recipient_role', 'manager')
-                    ->exists();
-            abort_unless(($isManagerCoOwner && $this->canDivide($user, (int) $parent->department_id)) || RequirePlanningAccess::canManageWork($request->user(), (int) $parent->plan_id, (int) $parent->department_id), 403, 'Only the responsible manager or co-owner can assign this activity.');
+                    ->exists());
+            $canPlanManage = RequirePlanningAccess::canManageWork($request->user(), (int) $parent->plan_id, (int) $parent->department_id);
+            abort_unless(($isManagerCoOwner && $this->canDivide($user, (int) $parent->department_id)) || $canPlanManage, 403, 'Only the responsible manager or co-owner can assign this activity.');
             abort_unless((int) ($branch?->version ?? $parent->version) === (int) $data['version'], 409, 'This work changed. Refresh before saving.');
 
-            $actor = $user;
+            $actor = ($canPlanManage && ! $isManagerCoOwner)
+                ? (int) ($branch?->assignee_id ?? $parent->assignee_id)
+                : $user;
             foreach ($assignees as $uid) {
                 if ($uid !== $actor && (! $this->activeMember($uid, (int) $parent->department_id) || ! $this->reports($uid, $actor, (int) $parent->department_id))) {
                     throw ValidationException::withMessages(['assignee_ids' => 'Choose yourself or active people reporting directly to you in this department.']);
@@ -976,9 +996,18 @@ class DeliveryController extends Controller
                 'review_note' => $selfConfirm ? 'Completion confirmed by the HOF.' : null,
             ]);
             EvidenceAttachmentController::storeFiles($request, 'task_submission', $submissionId);
+            $selfConfirmedProgress = 0.0;
+            if ($selfConfirm) {
+                $deductions = (float) DB::table('service_incidents')
+                    ->where('work_assignment_id', $assignment->id)
+                    ->where('status', 'closed')
+                    ->where(fn ($query) => $query->whereNull('target_task_id')->orWhere('target_task_id', $task))
+                    ->sum('deduction_pct');
+                $selfConfirmedProgress = max(0.0, round(100.0 - $deductions, 2));
+            }
             DB::table('delivery_tasks')->where('id', $task)->update([
                 'status' => $selfConfirm ? 'approved' : 'submitted', 'reported_progress' => 100,
-                'confirmed_progress' => $selfConfirm ? 100 : 0,
+                'confirmed_progress' => $selfConfirmedProgress,
                 'version' => $record->version + 1, 'updated_at' => now(),
             ]);
             $this->rollup($assignment);
@@ -1061,17 +1090,27 @@ class DeliveryController extends Controller
         $data = $request->validate([
             'score' => ['required', 'numeric', 'between:0,100'],
             'reason' => ['nullable', 'string', 'max:2000'],
+            'version' => ['sometimes', 'integer', 'min:1'],
         ]);
         $newScore = round((float) $data['score'], 2);
         $note = trim((string) ($data['reason'] ?? ''));
 
-        DB::transaction(function () use ($request, $user, $task, $newScore, $note): void {
+        DB::transaction(function () use ($request, $user, $task, $data, $newScore, $note): void {
             [$record, $assignment] = $this->lockTask($task);
+            if (isset($data['version'])) {
+                abort_unless((int) $record->version === (int) $data['version'], 409, 'This task changed. Refresh before updating marks.');
+            }
             abort_if(DB::table('delivery_tasks')->where('parent_task_id', $task)->where('is_active', true)->exists(), 409, 'Update marks on individual subtasks.');
             abort_if($this->isTaskCoOwner($record, $assignment, (int) $user->id), 403, 'You cannot update marks on your own task.');
             $authorized = (int) $record->reviewer_id === (int) $user->id
-                || in_array((int) $record->assignee_id, $this->supervisedSubordinateIds((int) $user->id), true);
+                || $this->canSuperviseInDepartment((int) $user->id, (int) $record->assignee_id, (int) $assignment->department_id);
             abort_unless($authorized, 403, 'Only the assignee’s supervisor or department HOF can update task marks.');
+
+            $priorTimeliness = DB::table('task_submissions')
+                ->where('task_id', $task)
+                ->whereNotNull('timeliness_submitted_at')
+                ->orderByDesc('id')
+                ->value('timeliness_submitted_at');
 
             DB::table('task_submissions')
                 ->where('task_id', $task)
@@ -1084,7 +1123,7 @@ class DeliveryController extends Controller
                 'evidence' => $note !== '' ? 'Supervisor score update: '.$note : 'Supervisor updated marks to '.$newScore.'%.',
                 'evidence_url' => null,
                 'submitted_at' => now(),
-                'timeliness_submitted_at' => now(),
+                'timeliness_submitted_at' => $priorTimeliness ?: now(),
                 'timeliness_due_date' => app(TimelinessController::class)->effectiveDue($record, $assignment),
                 'decision' => 'approved',
                 'approved_score' => $newScore,

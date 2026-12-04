@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, FileSpreadsheet, FileText, LoaderCircle, Paperclip, Trash2, Upload } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Badge, ErrorBox, Field, Modal } from '../../components/ui.jsx';
+import { safeHref } from '../../utils/safeHref.js';
 import './documents.css';
 
 const ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp';
@@ -30,12 +31,16 @@ export default function SourceDocumentUploadModal({
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [error, setError] = useState(null);
+  const requestSeq = useRef(0);
+  const fileInputRef = useRef(null);
 
   const selectedActivityObj = activities?.find(item => String(item.work_assignment_id) === String(selectedAssignmentId)) || null;
   const effectiveTaskId = taskId ?? selectedActivityObj?.task_id ?? null;
 
   async function loadAssignmentDocs(id) {
+    const seq = ++requestSeq.current;
     if (!id) {
       setInfo(null);
       setLoading(false);
@@ -45,23 +50,25 @@ export default function SourceDocumentUploadModal({
     setError(null);
     try {
       const res = await request(`/evaluation-documents/assignments/${id}`);
+      if (seq !== requestSeq.current) return;
       setInfo(res);
       setLabel(prev => prev || res.source_document_options?.[0] || '');
     } catch (err) {
-      setError(err);
+      if (seq === requestSeq.current) setError(err);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }
 
   useEffect(() => {
     setLabel('');
+    setConfirmDeleteId(null);
     loadAssignmentDocs(selectedAssignmentId);
   }, [selectedAssignmentId]);
 
   async function submit(event) {
     event.preventDefault();
-    if (!selectedAssignmentId || files.length === 0) return;
+    if (busy || !selectedAssignmentId || files.length === 0) return;
     setBusy(true);
     setError(null);
     try {
@@ -75,6 +82,7 @@ export default function SourceDocumentUploadModal({
       const res = await request('/evaluation-documents/upload', { method: 'POST', body: form });
       setFiles([]);
       setNote('');
+      if (fileInputRef.current) fileInputRef.current.value = '';
       await loadAssignmentDocs(selectedAssignmentId);
       if (onUploaded) await onUploaded(res.message);
     } catch (err) {
@@ -86,6 +94,7 @@ export default function SourceDocumentUploadModal({
 
   async function removeDocument(docId) {
     setDeletingId(docId);
+    setConfirmDeleteId(null);
     setError(null);
     try {
       const res = await request(`/evaluation-documents/${docId}`, { method: 'DELETE' });
@@ -174,6 +183,7 @@ export default function SourceDocumentUploadModal({
                   hint="PDF, Word (DOC/DOCX), Excel (XLS/XLSX/CSV), or Images (JPG/PNG/WEBP) · max 15 MB each · up to 5 files."
                 >
                   <input
+                    ref={fileInputRef}
                     type="file"
                     multiple
                     accept={ACCEPT}
@@ -196,7 +206,7 @@ export default function SourceDocumentUploadModal({
                     maxLength={1000}
                     value={note}
                     onChange={e => setNote(e.target.value)}
-                    placeholder="e.g. Q1 2026 verified report"
+                    placeholder={`e.g. Q1 ${new Date().getFullYear()} verified report`}
                   />
                 </Field>
               </div>
@@ -232,24 +242,42 @@ export default function SourceDocumentUploadModal({
                         <Badge tone={doc.source_kind === 'submission_proof' ? 'mint' : 'neutral'}>
                           {doc.source_kind === 'submission_proof' ? 'Task proof' : 'Source doc'}
                         </Badge>
-                        <a
-                          className="btn btn-secondary btn-small"
-                          href={doc.source_kind === 'source_document' ? `${doc.download_url}?download=1` : doc.download_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <Download size={14} /> Download
-                        </a>
-                        {doc.can_delete && (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={`Remove ${doc.original_name}`}
-                            disabled={deletingId === doc.id}
-                            onClick={() => removeDocument(doc.id)}
+                        {safeHref(doc.download_url, { allowRelative: true }) && (
+                          <a
+                            className="btn btn-secondary btn-small"
+                            href={doc.source_kind === 'source_document' ? `${safeHref(doc.download_url, { allowRelative: true })}?download=1` : safeHref(doc.download_url, { allowRelative: true })}
+                            target="_blank"
+                            rel="noopener noreferrer"
                           >
-                            {deletingId === doc.id ? <LoaderCircle size={14} className="spin" /> : <Trash2 size={14} />}
-                          </button>
+                            <Download size={14} /> Download
+                          </a>
+                        )}
+                        {doc.can_delete && (
+                          confirmDeleteId === doc.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-small"
+                                disabled={deletingId === doc.id}
+                                onClick={() => removeDocument(doc.id)}
+                              >
+                                {deletingId === doc.id ? 'Removing…' : 'Confirm delete'}
+                              </button>
+                              <button type="button" className="btn btn-secondary btn-small" onClick={() => setConfirmDeleteId(null)}>
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={`Remove ${doc.original_name}`}
+                              disabled={deletingId === doc.id}
+                              onClick={() => setConfirmDeleteId(doc.id)}
+                            >
+                              {deletingId === doc.id ? <LoaderCircle size={14} className="spin" /> : <Trash2 size={14} />}
+                            </button>
+                          )
                         )}
                       </div>
                     </div>

@@ -186,17 +186,28 @@ class NotificationController extends Controller
             $state = $required ? 'In progress' : 'Completed';
         }
         if (($target['workspace'] ?? '') === 'results') {
-            $period = $target['period'] ?? '';
-            if (! isset($this->monthlyStates[$period])) {
-                $contextRequest = Request::create('/api/kpi-results/workspace', 'GET', ['period' => $period]);
-                $contextRequest->setUserResolver(fn () => request()->user());
-                $this->monthlyStates[$period] = app(MonthlyKpiResultController::class)->workspace($contextRequest)->getData(true)['rows'];
+            $period = (string) ($target['period'] ?? '');
+            $actor = request()->user();
+            if (! $actor || ! \App\Support\UserAccessMatrix::can($actor, 'monthly_kpi') || ! preg_match('/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/', $period)) {
+                $available = false;
+                $state = 'Unavailable';
+                $required = false;
+            } else {
+                if (! isset($this->monthlyStates[$period])) {
+                    try {
+                        $contextRequest = Request::create('/api/kpi-results/workspace', 'GET', ['period' => $period]);
+                        $contextRequest->setUserResolver(fn () => $actor);
+                        $this->monthlyStates[$period] = app(MonthlyKpiResultController::class)->workspace($contextRequest)->getData(true)['rows'];
+                    } catch (\Throwable) {
+                        $this->monthlyStates[$period] = [];
+                    }
+                }
+                $result = collect($this->monthlyStates[$period])->first(fn ($result) => (int) $result['plan_id'] === (int) ($target['plan_id'] ?? 0) && $result['kpi_code'] === ($target['kpi_code'] ?? ''));
+                $available = $result !== null;
+                $state = $result['status'] ?? 'Unavailable';
+                $required = $result && (int) $result['attempt'] === (int) ($target['attempt'] ?? 0)
+                    && ($row->type === 'kpi_submission' ? $result['can_review'] : ($row->type === 'kpi_needs_correction' && $result['can_submit']));
             }
-            $result = collect($this->monthlyStates[$period])->first(fn ($result) => (int) $result['plan_id'] === (int) $target['plan_id'] && $result['kpi_code'] === $target['kpi_code']);
-            $available = $result !== null;
-            $state = $result['status'] ?? 'Unavailable';
-            $required = $result && (int) $result['attempt'] === (int) ($target['attempt'] ?? 0)
-                && ($row->type === 'kpi_submission' ? $result['can_review'] : ($row->type === 'kpi_needs_correction' && $result['can_submit']));
         }
         $category = match ($row->type) {
             'submission', 'kpi_submission' => 'reviews',

@@ -42,22 +42,40 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
     iframe.style.width = '0';
     iframe.style.height = '0';
     iframe.style.border = '0';
-    document.body.appendChild(iframe);
+    iframe.style.visibility = 'hidden';
+    iframe.style.pointerEvents = 'none';
 
+    let cleaned = false;
+    let fallbackTimer = null;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      window.removeEventListener('focus', cleanup);
       setPrinting(false);
-      setTimeout(() => { iframe.remove(); }, 1000);
+      setTimeout(() => {
+        iframe.remove();
+        window.focus();
+      }, 250);
     };
 
+    fallbackTimer = setTimeout(cleanup, 5000);
     iframe.onload = () => {
       try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
+        const win = iframe.contentWindow;
+        if (!win) { cleanup(); return; }
+        win.addEventListener?.('afterprint', cleanup, { once: true });
+        window.addEventListener('focus', cleanup, { once: true });
+        win.focus();
+        win.print();
+      } catch {
+        // Fallback cleanup below handles any print error
       } finally {
         cleanup();
       }
     };
     iframe.srcdoc = html;
+    document.body.appendChild(iframe);
   }
 
   const rows = data?.rows || [];
@@ -132,8 +150,8 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                     <th>Key Activities</th>
                     <th>Freq</th>
                     <th>KPI Measures</th>
-                    <th>Achieved %</th>
                     <th>Self Evaluation</th>
+                    <th>Supervisor</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -159,8 +177,8 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                       </td>
                       <td className="sc-center">{frequencyCode(row.frequency)}</td>
                       <td className="sc-center sc-achieved"><strong>{fmtPct(row.kpi_weight_pct)}</strong></td>
-                      <td className="sc-center sc-achieved"><strong>{fmtPct(row.confirmed_progress)}</strong><small>Earned {fmtPct(row.achieved_contribution_pct)}</small></td>
-                      <td className="sc-center" style={{ minWidth: 68, background: '#fff' }}>&nbsp;</td>
+                      <td className="sc-center sc-self-eval">&nbsp;</td>
+                      <td className="sc-center sc-self-eval">&nbsp;</td>
                     </tr>;
                   })}
                 </tbody>
@@ -170,8 +188,8 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                       TOTAL: {data.summary.total_kpas} KPAs · {data.summary.total_kpis} KPIs · {data.summary.total_items} Activities/Tasks ({data.summary.approved_items} Approved) · Reported {fmtPct(data.summary.overall_reported_pct)}
                     </td>
                     <td className="sc-center">{fmtPct(data.summary.total_weight_pct)}</td>
-                    <td className="sc-center">{fmtPct(data.summary.overall_confirmed_pct)}</td>
-                    <td className="sc-center" style={{ background: '#fff' }}>&nbsp;</td>
+                    <td className="sc-center sc-self-eval">&nbsp;</td>
+                    <td className="sc-center sc-self-eval">&nbsp;</td>
                   </tr>
                 </tfoot>
               </table>
@@ -220,7 +238,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                             {statusLabel(item.status)}
                           </span>
                         </td>
-                        <td className="sc-center" style={{ minWidth: 68, background: '#fff' }}>&nbsp;</td>
+                        <td className="sc-center sc-self-eval">&nbsp;</td>
                       </tr>
                     ))}
                   </tbody>
@@ -235,7 +253,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                         <small style={{ color: '#cbd5e1', display: 'block', fontWeight: 400 }}>Bonus +{fmtPct(extraSummary?.earned_bonus ?? 0)}</small>
                       </td>
                       <td className="sc-center">Bonus</td>
-                      <td className="sc-center" style={{ background: '#fff' }}>&nbsp;</td>
+                      <td className="sc-center sc-self-eval">&nbsp;</td>
                     </tr>
                   </tfoot>
                 </table>

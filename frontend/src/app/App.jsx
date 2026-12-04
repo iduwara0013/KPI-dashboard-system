@@ -159,7 +159,7 @@ export default function App() {
     }
     const showNotifications = !standalone && !route.error && (
       session.system_role !== 'super_admin'
-      || Boolean(session.access?.roles?.md)
+      || Boolean(session.access?.md)
       || Boolean(session.workspaces?.length)
     );
     content = <><div inert={recovery ? true : undefined} aria-hidden={recovery ? true : undefined}><Suspense fallback={<BootScreen />}>{workspace}</Suspense>{showNotifications && <NotificationCenter key={session.id} locationKey={pathname} user={session} paused={!!recovery} onOpen={openNotification} />}</div>{recovery && <SessionRecovery user={session} reason={recovery.reason} onRestored={restored} onDiscard={discardSession} />}</>;
@@ -243,7 +243,24 @@ function Workspace({ session, onSession, page, onPage }) {
   }, []);
   async function saved(message) {
     setModal(null); notify(message);
-    try { const result = await refresh(); const me = result.users.find(x => x.id === session.id); if (me) onSession(me); }
+    try {
+      const result = await refresh();
+      const me = result.users.find(x => idEquals(x.id, session.id));
+      if (me) {
+        try {
+          const fresh = await request('/session');
+          if (fresh?.user) {
+            onSession(fresh.user);
+            return;
+          }
+        } catch { /* fall back to merged session */ }
+        onSession({
+          ...session,
+          ...me,
+          ...(result.access_matrix?.[me.id] ? { access: result.access_matrix[me.id] } : {}),
+        });
+      }
+    }
     catch { /* The page shows a retry panel without losing the success notification. */ }
   }
   async function logout() {

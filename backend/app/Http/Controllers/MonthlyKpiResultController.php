@@ -19,7 +19,7 @@ class MonthlyKpiResultController extends Controller
         [$year, $month] = array_map('intval', explode('-', $period));
         $future = $period > $date->format('Y-m');
         $user = $request->user();
-        $editor = $user->system_role === 'plan_editor';
+        $editor = RequirePlanningAccess::canEdit($user);
         $editorDepartments = $editor ? RequirePlanningAccess::departmentIds($user) : collect();
         $people = DB::table('users')->pluck('name', 'id');
         $rows = [];
@@ -165,7 +165,8 @@ class MonthlyKpiResultController extends Controller
 
     private function authorizeWorkspace(Request $request): void
     {
-        abort_unless($request->user()?->is_active && in_array($request->user()->system_role, ['member', 'plan_editor', 'md'], true), 403);
+        $user = $request->user();
+        abort_unless($user?->is_active && \App\Support\UserAccessMatrix::can($user, 'monthly_kpi'), 403);
     }
 
     private function contextRules(): array

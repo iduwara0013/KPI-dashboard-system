@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Network, Maximize2, Minimize2, LocateFixed, Minus, Plus, RotateCcw, GripVertical, WandSparkles, ChevronRight, Users, Link2, UserCheck, MousePointer2 } from 'lucide-react';
+import { Network, Maximize2, Minimize2, LocateFixed, Minus, Plus, RotateCcw, GripVertical, WandSparkles, ChevronRight, Users, Link2, UserCheck, MousePointer2, Save, X } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Avatar, Empty, ErrorBox } from '../../components/ui.jsx';
 import './organization-chart.css';
@@ -49,7 +49,26 @@ export default function OrganizationChart() {
   </section>;
 }
 
-export function ReportingGraph({ people, links, selected, onSelect, showUnassigned = false, editableLayout = false, layoutKey = '' }) {
+export function ReportingGraph({
+  people,
+  links,
+  selected,
+  onSelect,
+  showUnassigned = false,
+  editableLayout = false,
+  layoutKey = '',
+  onAssignManager = null,
+  canAssignManager = null,
+  connectMode = false,
+  onConnectModeChange = null,
+  connectSourceId = null,
+  onConnectSourceChange = null,
+  dirty = false,
+  pendingCount = 0,
+  saving = false,
+  onSave = null,
+  onDiscard = null,
+}) {
   const [zoom, setZoom] = useState(1);
   const graph = useRef(null), fullscreenButton = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -86,6 +105,7 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
   const [heights, setHeights] = useState({});
   const [layoutMessage, setLayoutMessage] = useState('');
   const [dragging, setDragging] = useState(null);
+  const [dropHoverId, setDropHoverId] = useState(null);
   const drag = useRef(null), frame = useRef(null);
   const markerId = `reporting-arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { positions, width, height } = reportingLayout(people, links, collapsed, canvasWidth, heights, manual, showUnassigned);
@@ -107,19 +127,53 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
   }, [visibleIds]);
   useEffect(() => () => { if (frame.current) cancelAnimationFrame(frame.current); }, []);
 
-  function persist(next) {
+  function persist(next, customMessage) {
     const ids = new Set(people.map(person => String(person.id)));
     try {
       localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(Object.entries(next).filter(([id]) => ids.has(id)))));
-      setLayoutMessage('Layout saved in this browser');
-    } catch { setLayoutMessage('Layout changed for this visit; browser storage is unavailable'); }
+      setLayoutMessage(customMessage || 'Layout saved in this browser');
+    } catch { setLayoutMessage(customMessage || 'Layout changed for this visit; browser storage is unavailable'); }
   }
+
+  function clearManualFor(personId, message) {
+    const key = String(personId);
+    setManual(previous => {
+      if (!Object.hasOwn(previous, key)) {
+        if (message) setLayoutMessage(message);
+        return previous;
+      }
+      const next = { ...previous };
+      delete next[key];
+      persist(next, message);
+      return next;
+    });
+  }
+
+  function findDropTarget(clientX, clientY, draggedId) {
+    if (!onAssignManager || !canvas.current) return null;
+    const nodes = [...canvas.current.querySelectorAll('[data-person-id]')];
+    for (const node of nodes) {
+      const targetId = node.dataset.personId;
+      if (!targetId || same(targetId, draggedId)) continue;
+      const rect = node.getBoundingClientRect();
+      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+        return targetId;
+      }
+    }
+    return null;
+  }
+
   function movePoint(event) {
     const current = drag.current;
     if (!current || event.pointerId !== current.pointerId) return;
     event.preventDefault();
     current.next = safePosition({ x: current.start.x + (event.clientX - current.clientX + canvas.current.scrollLeft - current.scrollLeft) / current.zoom,
       y: current.start.y + (event.clientY - current.clientY + canvas.current.scrollTop - current.scrollTop) / current.zoom });
+    const hovered = findDropTarget(event.clientX, event.clientY, current.id);
+    if (hovered !== current.dropTargetId) {
+      current.dropTargetId = hovered;
+      setDropHoverId(hovered);
+    }
     if (!frame.current) frame.current = requestAnimationFrame(() => {
       frame.current = null;
       if (drag.current) {
@@ -134,19 +188,45 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { id, pointerId: event.pointerId, start: positions[id], next: positions[id], before: manual[id], clientX: event.clientX, clientY: event.clientY,
-      scrollLeft: canvas.current.scrollLeft, scrollTop: canvas.current.scrollTop, zoom };
+      scrollLeft: canvas.current.scrollLeft, scrollTop: canvas.current.scrollTop, zoom, dropTargetId: null };
     setDragging(id);
+    setDropHoverId(null);
   }
   function finishDrag(event, cancel = false) {
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
     if (!cancel) movePoint(event);
     if (frame.current) { cancelAnimationFrame(frame.current); frame.current = null; }
+    const targetId = !cancel ? current.dropTargetId : null;
     const next = { ...manual };
-    if (cancel) { if (current.before) next[current.id] = current.before; else delete next[current.id]; }
-    else next[current.id] = current.next;
-    drag.current = null; setDragging(null); setManual(next);
-    if (!cancel) persist(next);
+    let handledAssignment = false;
+    let customMsg = '';
+
+    if (targetId && onAssignManager) {
+      const check = canAssignManager ? canAssignManager(Number(current.id), Number(targetId)) : { ok: true };
+      if (check.ok || check.already) {
+        const res = onAssignManager(Number(current.id), Number(targetId), { additive: event.shiftKey });
+        if (res?.ok) {
+          handledAssignment = true;
+          delete next[current.id];
+          customMsg = res.message || 'Supervisor assigned — click Save changes to apply';
+        } else {
+          if (current.before) next[current.id] = current.before; else delete next[current.id];
+          customMsg = res?.message || 'Could not assign supervisor';
+        }
+      } else {
+        if (current.before) next[current.id] = current.before; else delete next[current.id];
+        customMsg = check.reason || 'This person cannot be assigned as a supervisor';
+      }
+    } else if (cancel) {
+      if (current.before) next[current.id] = current.before; else delete next[current.id];
+    } else {
+      next[current.id] = current.next;
+    }
+
+    drag.current = null; setDragging(null); setDropHoverId(null); setManual(next);
+    if (!cancel && (handledAssignment || !targetId)) persist(next, customMsg);
+    else if (customMsg) setLayoutMessage(customMsg);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
   function moveWithKeyboard(event, id) {
@@ -184,7 +264,14 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
       }
     } catch { setLayoutMessage('Fullscreen could not open. Please try again in your browser.'); }
   }
-  function fullscreenKeyboard(event) {
+  function graphKeyboard(event) {
+    if (event.key === 'Escape' && connectMode && onConnectModeChange) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (connectSourceId != null && onConnectSourceChange) onConnectSourceChange(null);
+      else onConnectModeChange(false);
+      return;
+    }
     if (!fullscreen) return;
     event.stopPropagation();
     if (event.key !== 'Tab') return;
@@ -210,17 +297,121 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
     });
   }
 
-  return <div ref={graph} className="reporting-graph" onKeyDown={fullscreenKeyboard}>
+  function handlePersonClick(event, person) {
+    if (connectMode && onAssignManager) {
+      if (connectSourceId == null) {
+        onConnectSourceChange?.(person.id);
+        onSelect(person.id, { openPanel: false });
+        setLayoutMessage(`Selected ${person.name} — now click a supervisor card above`);
+        return;
+      }
+      if (same(connectSourceId, person.id)) {
+        onConnectSourceChange?.(null);
+        setLayoutMessage('Selection cleared — click any person card to assign their supervisor');
+        return;
+      }
+      const check = canAssignManager ? canAssignManager(Number(connectSourceId), Number(person.id)) : { ok: true };
+      if (!check.ok && !check.already) {
+        setLayoutMessage(check.reason || 'Only HOF or Manager/Supervisor cards can be selected as a supervisor.');
+        return;
+      }
+      const res = onAssignManager(Number(connectSourceId), Number(person.id), {
+        additive: event.shiftKey,
+        toggle: Boolean(check.already),
+      });
+      if (res?.ok) {
+        clearManualFor(connectSourceId, res.message);
+        if (!event.shiftKey) onConnectSourceChange?.(null);
+      } else if (res?.message) {
+        setLayoutMessage(res.message);
+      }
+      return;
+    }
+    onSelect(person.id);
+  }
+
+  const connectSourcePerson = connectSourceId != null ? people.find(p => same(p.id, connectSourceId)) : null;
+  const selectedPerson = selected != null ? people.find(p => same(p.id, selected)) : null;
+
+  return <div ref={graph} className="reporting-graph" onKeyDown={graphKeyboard}>
     <div className="org-toolbar org-zoom"><span className="org-map-caption"><Network size={16} />Reporting map</span>
       <button className="icon-button" aria-label="Zoom out chart" onClick={() => setZoom(value => Math.max(.5, value - .1))}><Minus size={16} /></button>
       <small aria-live="polite">{Math.round(zoom * 100)}%</small>
       <button className="icon-button" aria-label="Zoom in chart" onClick={() => setZoom(value => Math.min(1.5, value + .1))}><Plus size={16} /></button>
       <button className="icon-button" aria-label="Reset chart" onClick={() => { setZoom(1); setCollapsed(new Set()); }}><RotateCcw size={16} /></button>
+      {onAssignManager && onConnectModeChange && (
+        <button
+          type="button"
+          className={`btn btn-secondary btn-small org-connect-btn ${connectMode ? 'is-active' : ''}`}
+          aria-pressed={connectMode}
+          onClick={() => {
+            const next = !connectMode;
+            onConnectModeChange(next);
+            if (!next) onConnectSourceChange?.(null);
+            else if (selected != null) onConnectSourceChange?.(selected);
+          }}
+        >
+          <Link2 size={15} />{connectMode ? 'Done connecting' : 'Connect supervisor'}
+        </button>
+      )}
       {editableLayout && <button className="btn btn-secondary btn-small" onClick={locateStart}><LocateFixed size={15} />Find head</button>}
       {editableLayout && <button className="btn btn-secondary btn-small org-auto-arrange" onClick={arrange}><WandSparkles size={15} />Auto arrange</button>}
+      {fullscreen && dirty && onSave && (
+        <>
+          <button type="button" className="btn btn-secondary btn-small" disabled={saving} onClick={onDiscard}>Discard</button>
+          <button type="button" className="btn btn-primary btn-small" disabled={saving} onClick={onSave}><Save size={14} />{saving ? 'Saving…' : `Save (${pendingCount})`}</button>
+        </>
+      )}
       <button ref={fullscreenButton} type="button" className="btn btn-secondary btn-small" onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}{fullscreen ? 'Exit fullscreen' : 'Fullscreen map'}</button>
     </div>
-    {editableLayout && <div className="org-layout-hint"><span>Select to edit · Drag the grip to move</span><span role="status">{layoutMessage || 'Layout only · reporting managers stay unchanged'}</span></div>}
+    {connectMode && onAssignManager && (
+      <div className="org-connect-banner" role="status">
+        <div className="org-connect-banner-copy">
+          <span className="org-connect-step-badge">{connectSourcePerson ? 'Step 2 of 2' : 'Step 1 of 2'}</span>
+          {connectSourcePerson ? (
+            <span>
+              Click a highlighted supervisor card above to assign for <strong>{connectSourcePerson.name}</strong>
+              <small>(Hold Shift to add a 2nd supervisor · Esc to switch person)</small>
+            </span>
+          ) : (
+            <span>
+              Click any person card on the map whose supervisor you want to assign
+              <small>(Or drag any card onto a supervisor card)</small>
+            </span>
+          )}
+        </div>
+        <div className="org-connect-banner-actions">
+          {connectSourcePerson && (
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => onConnectSourceChange?.(null)}>
+              Change person
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary btn-small" onClick={() => { onConnectSourceChange?.(null); onConnectModeChange?.(false); }}>
+            <X size={13} />Exit connect mode
+          </button>
+        </div>
+      </div>
+    )}
+    {editableLayout && !connectMode && (
+      <div className="org-layout-hint">
+        <span className="org-layout-hint-actions">
+          <span>{onAssignManager ? 'Click card to edit · Drag grip onto a supervisor to assign (or empty space to arrange)' : 'Select to edit · Drag the grip to move'}</span>
+          {onAssignManager && selectedPerson && onConnectModeChange && (
+            <button
+              type="button"
+              className="org-quick-connect-link"
+              onClick={() => {
+                onConnectSourceChange?.(selectedPerson.id);
+                onConnectModeChange(true);
+              }}
+            >
+              <Link2 size={12} />Assign supervisor for {selectedPerson.name}
+            </button>
+          )}
+        </span>
+        <span role="status">{layoutMessage || (onAssignManager ? 'Drop on a supervisor card to assign · Drop on empty space to arrange' : 'Layout only · reporting managers stay unchanged')}</span>
+      </div>
+    )}
     <div ref={canvas} className="org-canvas" tabIndex={0} aria-label="Reporting chart, scroll to explore">
       <div style={{ width: width * zoom, height: height * zoom }}>
         <div className="org-scene" style={{ width, height, transform: `scale(${zoom})` }}>
@@ -236,15 +427,67 @@ export function ReportingGraph({ people, links, selected, onSelect, showUnassign
           {people.filter(person => positions[person.id]).map(person => {
             const children = links.filter(link => same(link.manager_id, person.id)).length;
             const id = String(person.id);
-            return <div data-person-id={id} className={`org-node org-${person.responsibility} ${same(person.id, selected) ? 'org-selected' : ''} ${editableLayout ? 'org-layout-editable' : ''} ${dragging === id ? 'org-dragging' : ''}`} key={id}
+            const isConnectSource = connectMode && connectSourceId != null && same(connectSourceId, id);
+            const connectCheck = connectMode && connectSourceId != null && !isConnectSource && canAssignManager
+              ? canAssignManager(Number(connectSourceId), Number(id))
+              : null;
+            const isConnectTarget = Boolean(connectCheck?.ok);
+            const isConnectCurrent = Boolean(connectCheck?.already);
+            const isConnectDim = connectMode && connectSourceId != null && !isConnectSource && !isConnectTarget && !isConnectCurrent;
+
+            const isDropHover = dragging != null && dropHoverId != null && same(dropHoverId, id) && !same(dragging, id);
+            const dropCheck = isDropHover && canAssignManager ? canAssignManager(Number(dragging), Number(id)) : null;
+            const isDropValid = Boolean(isDropHover && (dropCheck?.ok || dropCheck?.already));
+            const isDropInvalid = Boolean(isDropHover && dropCheck && !dropCheck.ok && !dropCheck.already);
+
+            const nodeClasses = [
+              'org-node',
+              `org-${person.responsibility}`,
+              same(person.id, selected) ? 'org-selected' : '',
+              editableLayout ? 'org-layout-editable' : '',
+              dragging === id ? 'org-dragging' : '',
+              isConnectSource ? 'org-connect-source' : '',
+              isConnectTarget ? 'org-connect-target' : '',
+              isConnectCurrent ? 'org-connect-current' : '',
+              isConnectDim ? 'org-connect-dim' : '',
+              isDropValid ? 'org-drop-target' : '',
+              isDropInvalid ? 'org-drop-invalid' : '',
+            ].filter(Boolean).join(' ');
+
+            return <div data-person-id={id} className={nodeClasses} key={id}
               style={{ left: positions[id].x, top: positions[id].y }}>
-              {editableLayout && <button type="button" className="org-drag-handle" aria-label={`Move ${person.name}`} title="Drag to arrange. Arrow keys move; Shift + arrow moves further." onPointerDown={event => startDrag(event, id)} onPointerMove={movePoint} onPointerUp={finishDrag} onPointerCancel={event => finishDrag(event, true)} onLostPointerCapture={event => finishDrag(event, true)} onKeyDown={event => moveWithKeyboard(event, id)}><GripVertical size={18} /></button>}
-              <button className="org-person" title={`${person.name} — ${person.responsibility_title || person.designation || reportingRoles[person.responsibility]}`} aria-pressed={same(person.id, selected)} onClick={() => onSelect(person.id)}>
+              {editableLayout && <button type="button" className="org-drag-handle" aria-label={`Move or drag ${person.name}`} title={onAssignManager ? 'Drag onto a supervisor card to assign, or onto empty canvas to arrange.' : 'Drag to arrange. Arrow keys move; Shift + arrow moves further.'} onPointerDown={event => startDrag(event, id)} onPointerMove={movePoint} onPointerUp={finishDrag} onPointerCancel={event => finishDrag(event, true)} onLostPointerCapture={event => finishDrag(event, true)} onKeyDown={event => moveWithKeyboard(event, id)}><GripVertical size={18} /></button>}
+              <button className="org-person" title={`${person.name} — ${person.responsibility_title || person.designation || reportingRoles[person.responsibility]}`} aria-pressed={same(person.id, selected)} onClick={event => handlePersonClick(event, person)}>
                 <Avatar name={person.name} src={person.avatar_url} small /><span>
                   <small>{reportingRoles[person.responsibility]}{person.is_active === false && ' · Inactive'}{showUnassigned && person.responsibility !== 'hof' && !links.some(link => same(link.user_id, id)) && ' · Unassigned'}</small>
                   <strong>{person.name}</strong><em>{person.responsibility_title || person.designation || 'Designation not set'}</em>
                 </span>
               </button>
+              {isDropValid && (
+                <div className="org-node-action-pill is-drop">
+                  <Link2 size={12} />Drop to report to {person.name.split(' ')[0]}
+                </div>
+              )}
+              {isDropInvalid && (
+                <div className="org-node-action-pill is-invalid">
+                  {dropCheck?.reason || 'Cannot assign here'}
+                </div>
+              )}
+              {!isDropHover && isConnectSource && (
+                <div className="org-node-action-pill is-source">
+                  <Link2 size={12} />Select supervisor above…
+                </div>
+              )}
+              {!isDropHover && isConnectTarget && (
+                <div className="org-node-action-pill">
+                  <UserCheck size={12} />Click to assign as supervisor
+                </div>
+              )}
+              {!isDropHover && isConnectCurrent && (
+                <div className="org-node-action-pill is-current">
+                  <UserCheck size={12} />Current supervisor · click to unlink
+                </div>
+              )}
               {children > 0 && <button className="org-branch" aria-expanded={!collapsed.has(id)} onClick={() => toggleBranch(id)}>{children} direct reports <ChevronRight size={12} /></button>}
             </div>;
           })}

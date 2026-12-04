@@ -101,8 +101,8 @@ export default function ActivityAssignmentForm({ parent, data, session, onClose,
           hint="Select 1 person (100%) or tick multiple people to split this activity into individual tasks with separate submissions and % shares."
         >
           {selectedIds.length > 1 && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8, padding: '7px 10px', borderRadius: 8, background: totalValid ? '#f0fdf4' : '#fef2f2', border: `1px solid ${totalValid ? '#86efac' : '#fecaca'}`, fontSize: 13 }}>
-              <span style={{ fontWeight: 700, color: totalValid ? '#166534' : '#991b1b' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8, padding: '7px 10px', borderRadius: 8, background: totalValid ? 'var(--theme-green-bg, #f0fdf4)' : 'var(--theme-red-bg, #fef2f2)', border: `1px solid ${totalValid ? 'rgba(16, 185, 129, 0.4)' : 'rgba(220, 38, 38, 0.35)'}`, fontSize: 13 }}>
+              <span style={{ fontWeight: 700, color: totalValid ? 'var(--theme-green, #166534)' : 'var(--theme-red, #991b1b)' }}>
                 Total share: {totalPct}% {totalValid ? '✓' : '(must equal 100%)'}
               </span>
               <button type="button" className="text-button" disabled={busy} onClick={() => setPcts(equalSplitPcts(selectedIds))}>
@@ -110,7 +110,7 @@ export default function ActivityAssignmentForm({ parent, data, session, onClose,
               </button>
             </div>
           )}
-          <div style={{ maxHeight: 250, overflowY: 'auto', border: '1px solid #d7dee8', borderRadius: 10, padding: 6, background: '#fff', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div style={{ maxHeight: 250, overflowY: 'auto', border: '1px solid var(--theme-line, #d7dee8)', borderRadius: 10, padding: 6, background: 'var(--theme-surface, #ffffff)', color: 'var(--theme-ink, #0f172a)', display: 'flex', flexDirection: 'column', gap: 4 }}>
             {candidates.map(person => {
               const key = String(person.id);
               const checked = selectedIds.includes(key);
@@ -119,14 +119,14 @@ export default function ActivityAssignmentForm({ parent, data, session, onClose,
                   key={person.id}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 8,
-                    background: checked ? '#f0fdf4' : 'transparent', border: checked ? '1px solid #86efac' : '1px solid transparent',
+                    background: checked ? 'var(--theme-green-bg, #f0fdf4)' : 'transparent', border: checked ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid transparent',
                   }}
                 >
                   <label style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, cursor: 'pointer', margin: 0 }}>
                     <input type="checkbox" disabled={busy} checked={checked} onChange={() => toggle(person.id)} />
-                    <span style={{ fontSize: 13.5 }}>
+                    <span style={{ fontSize: 13.5, color: 'var(--theme-ink, #0f172a)' }}>
                       <strong>{person.employee_number ? `${person.employee_number} · ` : ''}{person.name}</strong>
-                      {person.designation && person.designation !== 'Self' && <small style={{ display: 'block', color: '#64748b' }}>{person.designation}</small>}
+                      {person.designation && person.designation !== 'Self' && <small style={{ display: 'block', color: 'var(--theme-muted, #64748b)' }}>{person.designation}</small>}
                     </span>
                   </label>
                   {checked && selectedIds.length > 1 && (
@@ -140,13 +140,13 @@ export default function ActivityAssignmentForm({ parent, data, session, onClose,
                         disabled={busy}
                         value={pcts[key] ?? ''}
                         onChange={e => updatePct(key, e.target.value)}
-                        style={{ width: 78, padding: '4px 6px', fontSize: 13, textAlign: 'right', borderRadius: 6, border: '1px solid #cbd5e1' }}
+                        style={{ width: 78, padding: '4px 6px', fontSize: 13, textAlign: 'right', borderRadius: 6, border: '1px solid var(--theme-line, #cbd5e1)', background: 'var(--theme-raised, #ffffff)', color: 'var(--theme-ink, #0f172a)' }}
                       />
-                      <span style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>%</span>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--theme-muted, #334155)' }}>%</span>
                     </div>
                   )}
                   {checked && selectedIds.length === 1 && (
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#166534' }}>100%</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--theme-green, #166534)' }}>100%</span>
                   )}
                 </div>
               );

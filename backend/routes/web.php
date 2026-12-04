@@ -36,7 +36,7 @@ use App\Http\Middleware\RequireSystemAdmin;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
-    return response()->json(['application' => 'Pulse administration API', 'frontend' => 'http://127.0.0.1:5173']);
+    return response()->json(['application' => 'CPSTL Performance Management API', 'status' => 'ok']);
 });
 
 Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecutiveReadOnly::class, NormalizeJsonIdentifiers::class])->group(function () {
@@ -167,17 +167,17 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
     Route::middleware(['auth', RequireAdminAccess::class])->prefix('admin')->group(function () {
         Route::get('/workspace', [AdminController::class, 'workspace']);
         Route::get('/activity', [AdminController::class, 'activity']);
-        Route::patch('/access-matrix/{user}', [AdminController::class, 'toggleAccessMatrix'])->whereNumber('user');
-        Route::put('/departments/{department}/reporting', [AdminController::class, 'saveDepartmentReporting'])->whereNumber('department');
-        Route::post('/users', [AdminController::class, 'saveUser']);
-        Route::put('/users/{user}', [AdminController::class, 'saveUser']);
-        Route::delete('/users/{user}', [AdminController::class, 'removeUser'])->whereNumber('user');
+        Route::patch('/access-matrix/{user}', [AdminController::class, 'toggleAccessMatrix'])->whereNumber('user')->middleware('throttle:30,1');
+        Route::put('/departments/{department}/reporting', [AdminController::class, 'saveDepartmentReporting'])->whereNumber('department')->middleware('throttle:30,1');
+        Route::post('/users', [AdminController::class, 'saveUser'])->middleware('throttle:30,1');
+        Route::put('/users/{user}', [AdminController::class, 'saveUser'])->whereNumber('user')->middleware('throttle:30,1');
+        Route::delete('/users/{user}', [AdminController::class, 'removeUser'])->whereNumber('user')->middleware('throttle:30,1');
         Route::post('/users/{user}/avatar', [ProfilePhotoController::class, 'uploadForUser'])->whereNumber('user')->middleware('throttle:30,1');
         Route::delete('/users/{user}/avatar', [ProfilePhotoController::class, 'removeForUser'])->whereNumber('user')->middleware('throttle:30,1');
         Route::middleware(RequireSystemAdmin::class)->group(function () {
-            Route::post('/departments', [AdminController::class, 'saveDepartment']);
-            Route::put('/departments/{department}', [AdminController::class, 'saveDepartment']);
-            Route::delete('/departments/{department}', [AdminController::class, 'removeDepartment'])->whereNumber('department');
+            Route::post('/departments', [AdminController::class, 'saveDepartment'])->middleware('throttle:30,1');
+            Route::put('/departments/{department}', [AdminController::class, 'saveDepartment'])->whereNumber('department')->middleware('throttle:30,1');
+            Route::delete('/departments/{department}', [AdminController::class, 'removeDepartment'])->whereNumber('department')->middleware('throttle:30,1');
         });
     });
 });

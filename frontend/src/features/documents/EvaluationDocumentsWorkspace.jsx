@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   CheckCircle2,
@@ -17,8 +17,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { request } from '../../services/api.js';
+import { request, requestBlob } from '../../services/api.js';
 import { Avatar, Badge, Empty, ErrorBox } from '../../components/ui.jsx';
+import { safeHref } from '../../utils/safeHref.js';
 import { bscStyle } from '../scorecard/scorecardFormat.js';
 import SourceDocumentUploadModal from './SourceDocumentUploadModal.jsx';
 import './documents.css';
@@ -47,10 +48,13 @@ export default function EvaluationDocumentsWorkspace({ session }) {
   const [error, setError] = useState(null);
   const [zipBusy, setZipBusy] = useState('');
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const requestSeq = useRef(0);
 
   async function load(targetYear = year, targetDept = departmentId) {
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -58,6 +62,7 @@ export default function EvaluationDocumentsWorkspace({ session }) {
       if (targetYear) params.set('year', targetYear);
       if (targetDept) params.set('department_id', targetDept);
       const res = await request(`/evaluation-documents/workspace?${params.toString()}`);
+      if (seq !== requestSeq.current) return;
       setData(res);
       if (res.year && String(res.year) !== String(targetYear)) {
         setYear(String(res.year));
@@ -68,9 +73,9 @@ export default function EvaluationDocumentsWorkspace({ session }) {
         return withDocs ? withDocs.id : (res.people[0]?.id ?? null);
       });
     } catch (err) {
-      setError(err);
+      if (seq === requestSeq.current) setError(err);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }
 
@@ -88,19 +93,12 @@ export default function EvaluationDocumentsWorkspace({ session }) {
     setZipBusy(busyKey);
     setError(null);
     try {
-      const response = await fetch(url, {
-        credentials: 'same-origin',
+      const { blob, disposition } = await requestBlob(url, {
         headers: {
           Accept: 'application/zip, application/json',
           ...(session?.id ? { 'X-Workspace-User': String(session.id) } : {}),
         },
       });
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.message || 'Could not generate structured ZIP archive.');
-      }
-      const blob = await response.blob();
-      const disposition = response.headers.get('Content-Disposition') || '';
       const match = disposition.match(/filename="?([^"]+)"?/i);
       const filename = match?.[1] || fallbackName;
       const objectUrl = URL.createObjectURL(blob);
@@ -121,6 +119,7 @@ export default function EvaluationDocumentsWorkspace({ session }) {
 
   async function removeDocument(docId) {
     setDeletingId(docId);
+    setConfirmDeleteId(null);
     setError(null);
     try {
       const res = await request(`/evaluation-documents/${docId}`, { method: 'DELETE' });
@@ -445,24 +444,42 @@ export default function EvaluationDocumentsWorkspace({ session }) {
                                   <Badge tone={doc.source_kind === 'submission_proof' ? 'mint' : 'neutral'}>
                                     {doc.source_kind === 'submission_proof' ? 'Task proof' : 'Source doc'}
                                   </Badge>
-                                  <a
-                                    className="btn btn-secondary btn-small"
-                                    href={doc.source_kind === 'source_document' ? `${doc.download_url}?download=1` : doc.download_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                  >
-                                    <Download size={14} /> Download
-                                  </a>
-                                  {doc.can_delete && (
-                                    <button
-                                      type="button"
-                                      className="icon-button"
-                                      aria-label={`Remove ${doc.original_name}`}
-                                      disabled={deletingId === doc.id}
-                                      onClick={() => removeDocument(doc.id)}
+                                  {safeHref(doc.download_url, { allowRelative: true }) && (
+                                    <a
+                                      className="btn btn-secondary btn-small"
+                                      href={doc.source_kind === 'source_document' ? `${safeHref(doc.download_url, { allowRelative: true })}?download=1` : safeHref(doc.download_url, { allowRelative: true })}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
                                     >
-                                      {deletingId === doc.id ? <LoaderCircle size={14} className="spin" /> : <Trash2 size={14} />}
-                                    </button>
+                                      <Download size={14} /> Download
+                                    </a>
+                                  )}
+                                  {doc.can_delete && (
+                                    confirmDeleteId === doc.id ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="btn btn-primary btn-small"
+                                          disabled={deletingId === doc.id}
+                                          onClick={() => removeDocument(doc.id)}
+                                        >
+                                          {deletingId === doc.id ? 'Removing…' : 'Confirm delete'}
+                                        </button>
+                                        <button type="button" className="btn btn-secondary btn-small" onClick={() => setConfirmDeleteId(null)}>
+                                          Cancel
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="icon-button"
+                                        aria-label={`Remove ${doc.original_name}`}
+                                        disabled={deletingId === doc.id}
+                                        onClick={() => setConfirmDeleteId(doc.id)}
+                                      >
+                                        {deletingId === doc.id ? <LoaderCircle size={14} className="spin" /> : <Trash2 size={14} />}
+                                      </button>
+                                    )
                                   )}
                                 </div>
                               </div>

@@ -78,7 +78,7 @@ class ProfilePhotoController extends Controller
         }
 
         abort_if(
-            in_array($target->system_role, ['super_admin', 'md', 'dept_admin'], true),
+            RequireAdminAccess::isProtectedAccount($target),
             403,
             'You cannot update photos for administrator or executive accounts.'
         );

@@ -16,6 +16,7 @@ export default function KpiAlignmentModal({ planId, kpiCode, title, onClose, onS
   const [onlySameCategory, setOnlySameCategory] = useState(false);
   const [parentOwnPct, setParentOwnPct] = useState(0);
   const [selected, setSelected] = useState({});
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -231,9 +232,20 @@ export default function KpiAlignmentModal({ planId, kpiCode, title, onClose, onS
                     </button>
                   )}
                   {(data.current_links?.length > 0 || selectedKeys.length > 0) && (
-                    <button type="button" className="btn btn-secondary btn-small" disabled={saving} onClick={() => save(true)}>
-                      <Unlink size={14} />Unlink all
-                    </button>
+                    confirmUnlink ? (
+                      <>
+                        <button type="button" className="btn btn-primary btn-small" disabled={saving} onClick={() => { setConfirmUnlink(false); save(true); }}>
+                          <Unlink size={14} />Confirm unlink all
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-small" disabled={saving} onClick={() => setConfirmUnlink(false)}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" className="btn btn-secondary btn-small" disabled={saving} onClick={() => setConfirmUnlink(true)}>
+                        <Unlink size={14} />Unlink all
+                      </button>
+                    )
                   )}
                 </div>
               </div>

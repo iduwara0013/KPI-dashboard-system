@@ -178,6 +178,15 @@ html[data-theme="dark"] .matrix-group-features {
   box-shadow: 2px 0 8px rgba(15, 23, 42, 0.05);
 }
 
+@media (max-width: 720px) {
+  .matrix-sticky-col {
+    min-width: 155px;
+    max-width: 185px;
+    padding-left: 12px !important;
+    padding-right: 10px !important;
+  }
+}
+
 .matrix-group-row .matrix-sticky-col {
   background: var(--theme-raised, #f8fafd);
   z-index: 3;

@@ -17,7 +17,7 @@ import { ProfileAvatarButton } from '../../components/ProfilePhotoControl.jsx';
 import WorkspaceSwitcher, { canFeature, isHybridPlanDelivery } from '../../components/WorkspaceSwitcher.jsx';
 import './planning.css';
 import './plan-detail.css';
-import SubActivities, { PublishedSubActivities } from './SubActivities.jsx';
+import { PublishedSubActivities } from './SubActivities.jsx';
 import MonthlyKpiWorkspace from '../kpi/MonthlyKpiWorkspace.jsx';
 import IncidentWorkspace from '../incidents/IncidentWorkspace.jsx';
 import EvaluationDocumentsWorkspace from '../documents/EvaluationDocumentsWorkspace.jsx';
@@ -799,6 +799,14 @@ function CreatePlanForm({ data, onClose, onCreated }) {
   </form>;
 }
 
+const IS_BSC_CATEGORIES = ['Finance', 'Customer', 'Internal Processes', 'Learning & Growth'];
+function isInformationSystemsDept(dept) {
+  if (!dept) return false;
+  const code = String(dept.code || '').trim().toUpperCase();
+  const name = String(dept.name || '').trim().toLowerCase();
+  return code === 'IS' || name === 'information systems' || name.includes('information systems');
+}
+
 function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone, onScorecard }) {
   const [draft, setDraft] = useState(() => clone(detail.plan));
   const [expanded, setExpanded] = useState(new Set());
@@ -811,6 +819,7 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
   const editor = detail.can_edit;
   const owner = ownerOf(data, draft.owner_id);
   const availableDepartments = departmentsForOwner(data, draft.owner_id);
+  const defaultDepartmentId = availableDepartments[0]?.id ?? '';
   const issues = detail.issues || [];
   const total = sumWeights(draft.kpas);
   const allocComplete = Math.abs(total - 1) < 0.00005 && draft.kpas.length > 0;
@@ -840,7 +849,7 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
       setExpanded(new Set(draft.kpas.map(kpa => kpa.code)));
     }
   }
-  function addKpa() { const code = newId('KPA'); setExpanded(previous => new Set(previous).add(code)); change(next => next.kpas.push({ code, title: '', department_id: availableDepartments.length === 1 ? availableDepartments[0].id : '', category: '', weight: null, notes: '', kpis: [] })); }
+  function addKpa() { const code = newId('KPA'); setExpanded(previous => new Set(previous).add(code)); change(next => next.kpas.push({ code, title: '', department_id: defaultDepartmentId, category: '', weight: null, notes: '', kpis: [] })); }
   function toggleLevel(event, code) {
     if (event.target !== event.currentTarget) return;
     const open = event.currentTarget.open;
@@ -854,7 +863,7 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
   function addKpi(i) {
     const code = newId('KPI');
     setExpanded(previous => new Set(previous).add(draft.kpas[i].code).add(code));
-    change(next => next.kpas[i].kpis.push({ code, title: '', weight: null, target_value: null, target_unit: '', frequency: '', direction: '', source_document: '', notes: '', activities: [] }));
+    change(next => next.kpas[i].kpis.push({ code, title: '', weight: null, target_value: null, target_unit: '', frequency: '', direction: 'higher', source_document: '', notes: '', activities: [] }));
   }
   function addActivity(i, j) {
     const code = newId('ACT');
@@ -873,7 +882,15 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
   }
   async function save(e) {
     e.preventDefault(); setBusy(true); setError(null);
-    try { await request(`/planning/plans/${draft.id}`, { method: 'PUT', body: draft }); await onSaved(draft.id, 'Draft saved. Your revision history is up to date.'); }
+    const payload = {
+      ...draft,
+      kpas: draft.kpas.map(kpa => ({
+        ...kpa,
+        department_id: kpa.department_id || defaultDepartmentId,
+        kpis: kpa.kpis.map(kpi => ({ ...kpi, direction: kpi.direction || 'higher' })),
+      })),
+    };
+    try { await request(`/planning/plans/${draft.id}`, { method: 'PUT', body: payload }); await onSaved(draft.id, 'Draft saved. Your revision history is up to date.'); }
     catch (err) { setError(err); }
     finally { setBusy(false); }
   }
@@ -1029,7 +1046,7 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
                   </button>
                 </>
               )}
-              <button className="pdet-add-kpa-btn" type="button" onClick={addKpa} disabled={draft.kpas.length >= 20}>
+              <button className="pdet-add-kpa-btn" type="button" onClick={addKpa} disabled={draft.kpas.length >= 50}>
                 <Plus size={15} /> Add KPA
               </button>
             </div>
@@ -1040,17 +1057,40 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
             <section className="panel"><Empty icon={Search} title="No matching KPAs or KPIs" text={`No responsibilities match "${kpaQuery}".`} action={<button className="btn btn-secondary" type="button" onClick={() => setKpaQuery('')}>Clear filter</button>} /></section>
           )}
           {indexedKpas.map(({ kpa, index: i }) => {
-            const deptName = departmentOf(data, kpa.department_id)?.name;
+            const deptObj = departmentOf(data, kpa.department_id || defaultDepartmentId);
+            const useIsBscSelect = isInformationSystemsDept(deptObj);
+            const bscOptions = useIsBscSelect && kpa.category && !IS_BSC_CATEGORIES.includes(kpa.category)
+              ? [...IS_BSC_CATEGORIES, kpa.category]
+              : IS_BSC_CATEGORIES;
             const kpaActCount = kpa.kpis.reduce((s, k) => s + k.activities.length, 0);
-            return <details className="kpa-editor" key={kpa.code} data-plan-level={kpa.code} open={expanded.has(kpa.code)} onToggle={event => toggleLevel(event, kpa.code)}><summary><span className="kpa-number">{String(i + 1).padStart(2, '0')}</span><span><small>{kpa.code}</small><strong>{kpa.title || 'New key performance area'}</strong>{(deptName || kpa.category) && <div className="pdet-kpa-meta-line">{deptName && <span className="pdet-kpa-subchip">{deptName}</span>}{kpa.category && <span className="pdet-kpa-subchip">{kpa.category}</span>}</div>}</span><div className="item-summary-right">{recent(kpa.changed_at) && <span className="recent-label">Recent change</span>}<span className="pdet-kpa-count-pill">{kpa.kpis.length} KPI{kpa.kpis.length === 1 ? '' : 's'} · {kpaActCount} act.</span><span className="weight-pill">{percent(kpa.weight)}</span><ChevronRight size={17} /></div></summary><div className="kpa-editor-body"><div className="item-actions"><span>KPA details</span><button className="text-button remove-item" type="button" onClick={() => setRemove({ label: kpa.title || kpa.code, action: () => change(next => next.kpas.splice(i, 1)) })}><Trash2 size={14} />Remove KPA</button></div>
-            <Field label="KPA title" required><textarea rows={2} value={kpa.title} onChange={e => change(next => { next.kpas[i].title = e.target.value; })} maxLength={1000} placeholder="Describe the area of responsibility" required /></Field><div className="kpa-fields"><Field label="Department" required><select value={kpa.department_id} required onChange={e => change(next => { next.kpas[i].department_id = Number(e.target.value); })}><option value="">Select department</option>{availableDepartments.map(dept => <option key={dept.id} value={dept.id}>{dept.name}</option>)}</select></Field><Field label="Balanced scorecard category"><input value={kpa.category || ''} maxLength={100} placeholder="e.g. Finance" onChange={e => change(next => { next.kpas[i].category = e.target.value; })} /></Field><WeightField label="Weight in personal plan" value={kpa.weight} onChange={value => change(next => { next.kpas[i].weight = value; })} /></div><Field label="KPA notes"><input value={kpa.notes || ''} maxLength={1000} onChange={e => change(next => { next.kpas[i].notes = e.target.value; })} placeholder="Optional context" /></Field>
+            return <details className="kpa-editor" key={kpa.code} data-plan-level={kpa.code} open={expanded.has(kpa.code)} onToggle={event => toggleLevel(event, kpa.code)}><summary><span className="kpa-number">{String(i + 1).padStart(2, '0')}</span><span><small>{kpa.code}</small><strong>{kpa.title || 'New key performance area'}</strong>{kpa.category && <div className="pdet-kpa-meta-line"><span className="pdet-kpa-subchip">{kpa.category}</span></div>}</span><div className="item-summary-right">{recent(kpa.changed_at) && <span className="recent-label">Recent change</span>}<span className="pdet-kpa-count-pill">{kpa.kpis.length} KPI{kpa.kpis.length === 1 ? '' : 's'} · {kpaActCount} act.</span><span className="weight-pill">{percent(kpa.weight)}</span><ChevronRight size={17} /></div></summary><div className="kpa-editor-body"><div className="item-actions"><span>KPA details</span><button className="text-button remove-item" type="button" onClick={() => setRemove({ label: kpa.title || kpa.code, action: () => change(next => next.kpas.splice(i, 1)) })}><Trash2 size={14} />Remove KPA</button></div>
+            <Field label="KPA title" required><textarea rows={2} value={kpa.title} onChange={e => change(next => { next.kpas[i].title = e.target.value; })} maxLength={1000} placeholder="Describe the area of responsibility" required /></Field><div className="kpa-fields"><Field label="Balanced scorecard category">{useIsBscSelect ? <select value={kpa.category || ''} onChange={e => change(next => { next.kpas[i].category = e.target.value; })}><option value="">Select Balanced Scorecard</option>{bscOptions.map(option => <option key={option} value={option}>{option}</option>)}</select> : <input value={kpa.category || ''} maxLength={100} placeholder="e.g. Finance" onChange={e => change(next => { next.kpas[i].category = e.target.value; })} />}</Field><WeightField label="Weight in personal plan" value={kpa.weight} onChange={value => change(next => { next.kpas[i].weight = value; })} /></div>
             <div className="nested-section-heading"><div><h3>KPIs in this KPA</h3><span>{percent(sumWeights(kpa.kpis))} allocated</span></div><button type="button" className="btn btn-secondary btn-small" disabled={kpa.kpis.length >= 30} onClick={() => addKpi(i)}><Plus size={14} />Add KPI</button></div>
             {!kpa.kpis.length && <div className="nested-empty">No KPIs yet. Add the measures used to assess this responsibility.</div>}
-            {kpa.kpis.map((kpi, j) => <details className="kpi-editor" key={kpi.code} data-plan-level={kpi.code} open={expanded.has(kpi.code)} onToggle={event => toggleLevel(event, kpi.code)}><summary className="plan-level-summary"><span><small>{kpi.code}</small><strong>{kpi.title || 'New KPI'}</strong><small>{kpi.activities.length} activities</small></span><span className="plan-level-metrics"><span className="weight-pill">{percent(kpi.weight)}</span><ChevronRight size={17} /></span></summary><div className="kpi-editor-content"><div className="kpi-editor-heading"><div><Target size={17} /><strong>{kpi.code}</strong>{recent(kpi.changed_at) && <span className="recent-label">Recent change</span>}</div><button type="button" className="icon-button danger" aria-label={`Remove ${kpi.code}`} onClick={() => setRemove({ label: kpi.title || kpi.code, action: () => change(next => next.kpas[i].kpis.splice(j, 1)) })}><Trash2 size={15} /></button></div><Field label="KPI title" required><input value={kpi.title} maxLength={1000} placeholder="e.g. Capital Budget Utilization Rate" required onChange={e => change(next => { next.kpas[i].kpis[j].title = e.target.value; })} /></Field><div className="kpi-fields"><WeightField label="Weight within KPA" value={kpi.weight} onChange={value => change(next => { next.kpas[i].kpis[j].weight = value; })} /><Field label="Target value" hint="Enter 30 for a 30% target."><input type="number" step="0.0001" min="-9999999999999" max="9999999999999" value={kpi.target_value ?? ''} placeholder="e.g. 30" onChange={e => change(next => { next.kpas[i].kpis[j].target_value = e.target.value === '' ? null : Number(e.target.value); })} /></Field><Field label="Target unit"><select value={kpi.target_unit || ''} onChange={e => change(next => { next.kpas[i].kpis[j].target_unit = e.target.value; })}><option value="">Select unit</option>{['percent', 'count', 'LKR', 'days', 'hours', 'other'].map(unit => <option key={unit} value={unit}>{unit === 'percent' ? 'Percent (%)' : unit}</option>)}</select></Field><Field label="Monitoring frequency"><select value={kpi.frequency || ''} onChange={e => change(next => { next.kpas[i].kpis[j].frequency = e.target.value; })}><option value="">Select frequency</option>{['Monthly', 'Quarterly', 'Annually', 'On completion'].map(frequency => <option key={frequency}>{frequency}</option>)}</select></Field><Field label="Target direction"><select value={kpi.direction || ''} onChange={e => change(next => { next.kpas[i].kpis[j].direction = e.target.value; })}><option value="">Select direction</option><option value="higher">Higher is better</option><option value="lower">Lower is better</option></select></Field><Field label="Source document for evaluation" hint="List the documents used to verify this KPI (one per line)."><textarea rows={3} value={kpi.source_document || ''} maxLength={1000} placeholder={'1. Financial Statements\n2. Master Procurement Plan (MPP)'} onChange={e => change(next => { next.kpas[i].kpis[j].source_document = e.target.value; })} /></Field><Field label="KPI notes"><textarea rows={draft.excel_source ? 4 : 2} value={kpi.notes || ''} maxLength={1000} placeholder="Optional measurement details" onChange={e => change(next => { next.kpas[i].kpis[j].notes = e.target.value; })} /></Field></div>
-              <div className="activities-heading"><div><h4>Supporting activities</h4><small>{percent(sumWeights(kpi.activities))} allocated within this KPI</small></div><button type="button" className="text-button" disabled={kpi.activities.length >= 50} onClick={() => addActivity(i, j)}><Plus size={14} />Add activity</button></div>
-              {!kpi.activities.length && <div className="nested-empty activity-empty">Add the work needed to deliver this KPI.</div>}
-              {kpi.activities.map((activity, k) => <details className="activity-editor" key={activity.code} data-plan-level={activity.code} open={expanded.has(activity.code)} onToggle={event => toggleLevel(event, activity.code)}><summary className="plan-level-summary"><span><small>{activity.code}{(activity.execution_mode || 'delivery') === 'operational' ? ` · Operational / SLA${activity.sla_hours ? ` (${activity.sla_hours}h)` : ''}` : ''}</small><strong>{activity.title || 'New activity'}</strong></span><span className="plan-level-metrics"><span className="weight-pill">{percent(activity.weight)}</span><ChevronRight size={17} /></span></summary><div className="activity-editor-content"><div className="activity-editor-label"><span>{activity.code}</span>{recent(activity.changed_at) && <span className="recent-label">Recent change</span>}<button type="button" className="icon-button danger" aria-label={`Remove ${activity.code}`} onClick={() => setRemove({ label: activity.title || activity.code, action: () => change(next => next.kpas[i].kpis[j].activities.splice(k, 1)) })}><Trash2 size={14} /></button></div><Field label="Activity description" required><textarea rows={2} value={activity.title} maxLength={1000} placeholder="Describe the work to be done" required onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].title = e.target.value; })} /></Field><div className="activity-fields"><WeightField label="Weight within KPI" value={activity.weight} onChange={value => change(next => { next.kpas[i].kpis[j].activities[k].weight = value; })} /><Field label="Execution mode" hint="Operational activities start at 100% and only drop on supervisor deductions or SLA breaches."><select value={activity.execution_mode || 'delivery'} onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].execution_mode = e.target.value; if (e.target.value !== 'operational') next.kpas[i].kpis[j].activities[k].sla_hours = null; })}><option value="delivery">Delivery / Project (0% → 100%)</option><option value="operational">Operational / SLA (100% − deductions)</option></select></Field>{(activity.execution_mode || 'delivery') === 'operational' && <Field label="SLA target (hours)" hint="Optional max recovery hours before SLA breach."><input type="number" min="1" max="720" placeholder="e.g. 4" value={activity.sla_hours ?? ''} onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].sla_hours = e.target.value === '' ? null : Number(e.target.value); })} /></Field>}<Field label="Due date (optional)"><input type="date" value={activity.due_date || ''} onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].due_date = e.target.value; })} /></Field><Field label="Activity notes"><input value={activity.notes || ''} maxLength={1000} placeholder="Optional" onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].notes = e.target.value; })} /></Field></div><SubActivities activity={activity} onChange={rows => change(next => { next.kpas[i].kpis[j].activities[k].sub_activities = rows; })} onRemove={setRemove} /></div></details>)}
-            </div></details>)}
+            {kpa.kpis.map((kpi, j) => {
+              const actTotal = sumWeights(kpi.activities);
+              const actRem = Math.round((1 - actTotal) * 10000) / 10000;
+              const actRemTone = Math.abs(actRem) < 0.00005 ? 'is-complete' : actRem < 0 ? 'is-over' : 'is-left';
+              const actRemLabel = Math.abs(actRem) < 0.00005
+                ? '100% allocated'
+                : actRem > 0
+                  ? `${percent(actRem)} remaining`
+                  : `${percent(Math.abs(actRem))} over 100%`;
+              const actWeightHint = Math.abs(actRem) < 0.00005
+                ? '100% allocated'
+                : actRem > 0
+                  ? `${percent(actRem)} remaining out of 100%`
+                  : `${percent(Math.abs(actRem))} over 100%`;
+              return <details className="kpi-editor" key={kpi.code} data-plan-level={kpi.code} open={expanded.has(kpi.code)} onToggle={event => toggleLevel(event, kpi.code)}><summary className="plan-level-summary"><span><small>{kpi.code}</small><strong>{kpi.title || 'New KPI'}</strong><small>{kpi.activities.length} activities</small></span><span className="plan-level-metrics"><span className="weight-pill">{percent(kpi.weight)}</span><ChevronRight size={17} /></span></summary><div className="kpi-editor-content"><div className="kpi-editor-heading"><div><Target size={17} /><strong>{kpi.code}</strong>{recent(kpi.changed_at) && <span className="recent-label">Recent change</span>}</div><button type="button" className="icon-button danger" aria-label={`Remove ${kpi.code}`} onClick={() => setRemove({ label: kpi.title || kpi.code, action: () => change(next => next.kpas[i].kpis.splice(j, 1)) })}><Trash2 size={15} /></button></div><NumberedTextList label="KPI title" required singleWithoutNumber firstPlaceholder="e.g. Capital Budget Utilization Rate" itemLabel="KPI measure" addLabel="Add KPI measure" value={kpi.title || ''} onChange={val => change(next => { next.kpas[i].kpis[j].title = val; })} /><div className="kpi-fields kpi-fields-compact"><WeightField label="Weight within KPA" value={kpi.weight} onChange={value => change(next => { next.kpas[i].kpis[j].weight = value; })} /><Field label="Monitoring frequency"><select value={kpi.frequency || ''} onChange={e => change(next => { next.kpas[i].kpis[j].frequency = e.target.value; })}><option value="">Select frequency</option>{['Monthly', 'Quarterly', 'Annually', 'On completion'].map(frequency => <option key={frequency}>{frequency}</option>)}</select></Field></div><NumberedTextList label="Source document for evaluation" firstPlaceholder="e.g. Financial Statements" itemLabel="Source document" addLabel="Add source document" value={kpi.source_document || ''} onChange={val => change(next => { next.kpas[i].kpis[j].source_document = val; })} />
+                <div className="activities-heading"><div><h4>Supporting activities</h4><div className="activities-alloc-meta"><small>{percent(actTotal)} allocated within this KPI</small><span className={`act-rem-pill ${actRemTone}`}>{actRemLabel}</span></div></div></div>
+                {!kpi.activities.length && <div className="nested-empty activity-empty">No activities added (optional). Add activities below if needed.</div>}
+                {kpi.activities.map((activity, k) => <details className="activity-editor" key={activity.code} data-plan-level={activity.code} open={expanded.has(activity.code)} onToggle={event => toggleLevel(event, activity.code)}><summary className="plan-level-summary"><span><small>{activity.code}{(activity.execution_mode || 'delivery') === 'operational' ? ' · Operational / SLA' : ''}</small><strong>{activity.title || 'New activity'}</strong></span><span className="plan-level-metrics"><span className="weight-pill">{percent(activity.weight)}</span><ChevronRight size={17} /></span></summary><div className="activity-editor-content"><div className="activity-editor-label"><span>{activity.code}</span>{recent(activity.changed_at) && <span className="recent-label">Recent change</span>}<button type="button" className="icon-button danger" aria-label={`Remove ${activity.code}`} onClick={() => setRemove({ label: activity.title || activity.code, action: () => change(next => next.kpas[i].kpis[j].activities.splice(k, 1)) })}><Trash2 size={14} /></button></div><Field label="Activity description" required><textarea rows={2} value={activity.title} maxLength={1000} placeholder="Describe the work to be done" required onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].title = e.target.value; })} /></Field><div className="activity-fields"><WeightField label="Weight within KPI" value={activity.weight} hint={actWeightHint} onChange={value => change(next => { next.kpas[i].kpis[j].activities[k].weight = value; })} /><Field label="Execution mode" hint="Operational activities start at 100% and only drop on supervisor deductions."><select value={activity.execution_mode || 'delivery'} onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].execution_mode = e.target.value; if (e.target.value !== 'operational') next.kpas[i].kpis[j].activities[k].sla_hours = null; })}><option value="delivery">Delivery / Project (0% → 100%)</option><option value="operational">Operational / SLA (100% − deductions)</option></select></Field><Field label="Due date (optional)"><input type="date" value={activity.due_date || ''} onChange={e => change(next => { next.kpas[i].kpis[j].activities[k].due_date = e.target.value; })} /></Field></div></div></details>)}
+                <div className="activities-footer">
+                  <span className={`act-rem-pill ${actRemTone}`}>{actRemLabel}</span>
+                  <button type="button" className="btn btn-secondary btn-small" disabled={kpi.activities.length >= 50} onClick={() => addActivity(i, j)}><Plus size={14} />Add activity</button>
+                </div>
+              </div></details>;
+            })}
           </div></details>;
           })}
         </fieldset>
@@ -1073,8 +1113,129 @@ function PlanEditor({ detail, data, onDirty, onBack, onSaved, onHistory, onClone
   </div>;
 }
 
-function WeightField({ label, value, onChange }) {
-  return <Field label={label}><div className="percentage-input"><input type="number" min="0" max="100" step="0.01" value={value === null || value === undefined ? '' : Number((value * 100).toFixed(2))} placeholder="0" onChange={e => onChange(e.target.value === '' ? null : Math.round(Number(e.target.value) * 100) / 10000)} /><span>%</span></div></Field>;
+function WeightField({ label, value, onChange, hint }) {
+  return <Field label={label} hint={hint}><div className="percentage-input"><input type="number" min="0" max="100" step="0.01" value={value === null || value === undefined ? '' : Number((value * 100).toFixed(2))} placeholder="0" onChange={e => onChange(e.target.value === '' ? null : Math.round(Number(e.target.value) * 100) / 10000)} /><span>%</span></div></Field>;
+}
+
+function parseNumberedLines(raw) {
+  if (!raw || !String(raw).trim()) return [''];
+  const lines = String(raw)
+    .split(/\r?\n/)
+    .map(line => line.replace(/^\s*\d+[.)]\s*/, '').trim())
+    .filter(Boolean);
+  return lines.length ? lines : [''];
+}
+
+function serializeNumberedLines(items, singleWithoutNumber = false) {
+  const nonEmpty = items.map(item => item.trim()).filter(Boolean);
+  if (!nonEmpty.length) return '';
+  if (nonEmpty.length === 1 && singleWithoutNumber) {
+    return nonEmpty[0].slice(0, 1000);
+  }
+  return nonEmpty.map((item, idx) => `${idx + 1}. ${item}`).join('\n').slice(0, 1000);
+}
+
+function NumberedTextList({
+  label,
+  value,
+  onChange,
+  required = false,
+  singleWithoutNumber = false,
+  firstPlaceholder = '',
+  itemLabel = 'Item',
+  addLabel = 'Add item',
+}) {
+  const [items, setItems] = useState(() => parseNumberedLines(value));
+  const inputRefs = useRef([]);
+  const lastSerializedRef = useRef(serializeNumberedLines(parseNumberedLines(value), singleWithoutNumber));
+
+  useEffect(() => {
+    const normalized = String(value || '').trim();
+    if (normalized !== lastSerializedRef.current) {
+      const parsed = parseNumberedLines(value);
+      lastSerializedRef.current = serializeNumberedLines(parsed, singleWithoutNumber);
+      setItems(parsed);
+    }
+  }, [value, singleWithoutNumber]);
+
+  function commit(next) {
+    setItems(next);
+    const serialized = serializeNumberedLines(next, singleWithoutNumber);
+    lastSerializedRef.current = serialized;
+    onChange(serialized);
+  }
+
+  function addItem() {
+    const next = [...items, ''];
+    setItems(next);
+    requestAnimationFrame(() => {
+      inputRefs.current[next.length - 1]?.focus();
+    });
+  }
+
+  function updateItem(idx, text) {
+    const next = items.map((val, i) => (i === idx ? text : val));
+    commit(next);
+  }
+
+  function removeItem(idx) {
+    const next = items.filter((_, i) => i !== idx);
+    commit(next.length ? next : ['']);
+  }
+
+  function handleKeyDown(e, idx) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (idx === items.length - 1) {
+        addItem();
+      } else {
+        inputRefs.current[idx + 1]?.focus();
+      }
+    }
+  }
+
+  return (
+    <div className="kpi-source-docs-field">
+      <Field label={label} required={required}>
+        <div className="source-doc-list">
+          {items.map((item, idx) => (
+            <div className="source-doc-row" key={idx}>
+              <span className="source-doc-num">{idx + 1}</span>
+              <input
+                ref={el => { inputRefs.current[idx] = el; }}
+                type="text"
+                value={item}
+                required={required && idx === 0}
+                placeholder={idx === 0 ? firstPlaceholder : `${itemLabel} ${idx + 1}`}
+                maxLength={250}
+                onChange={e => updateItem(idx, e.target.value)}
+                onKeyDown={e => handleKeyDown(e, idx)}
+              />
+              {(items.length > 1 || item.trim() !== '') && (
+                <button
+                  type="button"
+                  className="icon-button source-doc-remove"
+                  aria-label={`Remove ${itemLabel.toLowerCase()} ${idx + 1}`}
+                  onClick={() => removeItem(idx)}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          ))}
+          <button
+            type="button"
+            className="source-doc-add-btn"
+            onClick={addItem}
+            disabled={items.length >= 20}
+          >
+            <Plus size={14} />
+            {addLabel} ({items.length + 1})
+          </button>
+        </div>
+      </Field>
+    </div>
+  );
 }
 
 function PublishedPlan({ plan, data }) {

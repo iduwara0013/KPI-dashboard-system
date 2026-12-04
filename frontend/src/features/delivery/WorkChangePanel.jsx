@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRightLeft, Plus } from 'lucide-react';
 import { Badge, Empty, ErrorBox, Field, Modal } from '../../components/ui.jsx';
 import { request } from '../../services/api.js';
+import { safeJsonParse } from '../../utils/safeHref.js';
 import './work-changes.css';
 
 const labels = { pending: 'Awaiting decision', replace: 'Replacement approved', continue_both: 'Continue both', extend_deadline: 'Deadline extended', reassign: 'Original work reassigned', rejected: 'Request declined', cancelled: 'Withdrawn' };
@@ -10,7 +11,7 @@ const same = (a, b) => String(a) === String(b);
 const percentage = fraction => `${Number((Number(fraction) * 100).toFixed(2))}%`;
 
 export default function WorkChangePanel({ notificationTarget, onChanged, refreshKey, year = 'all', department = 'all', query = '' }) {
-  const [data, setData] = useState(initial), [loading, setLoading] = useState(true), [error, setError] = useState(null), [message, setMessage] = useState(''), [modal, setModal] = useState(null);
+  const [data, setData] = useState(initial), [loading, setLoading] = useState(true), [error, setError] = useState(null), [message, setMessage] = useState(''), [modal, setModal] = useState(null), [confirmCancelId, setConfirmCancelId] = useState(null), [cancellingId, setCancellingId] = useState(null);
   const opened = useRef(null);
   const scoped = row => (year === 'all' || same(row.year, year)) && (department === 'all' || same(row.department_id, department));
   const rows = data.requests.filter(row => scoped(row) && `${row.task_title} ${row.extra_title} ${row.assignee_name}`.toLowerCase().includes(query.toLowerCase()));
@@ -27,25 +28,30 @@ export default function WorkChangePanel({ notificationTarget, onChanged, refresh
   }); }, [notificationTarget?.token, refreshKey]);
   async function saved(text) { setModal(null); setMessage(text); await load(); await onChanged(); }
   async function cancel(row) {
+    if (cancellingId === row.id) return;
+    setCancellingId(row.id);
+    setConfirmCancelId(null);
+    setError(null);
     try { const result = await request(`/work-changes/${row.id}/cancel`, { method: 'POST', body: {} }); await saved(result.message); }
     catch (err) { setError(err); }
+    finally { setCancellingId(null); }
   }
   return <section className="panel work-change-panel">
     <div className="panel-heading"><div><h2><ArrowRightLeft size={18} />Work-change requests</h2><p>Both responsibilities remain active until the original reviewer approves a change.</p></div>{!data.read_only && <button className="btn btn-primary" onClick={() => setModal({ kind: 'create' })}><Plus size={16} />Request work change</button>}</div>
     <ErrorBox error={error} />{message && <p className="extra-work-notice" role="status">{message}</p>}
     {loading ? <p className="work-change-note">Loading requests...</p> : !rows.length ? <Empty title="No work-change requests" text="If urgent extra work prevents planned work, request a decision from the original reviewer." /> : rows.map(row => <article className="work-change-row" key={row.id}>
       <div><Badge tone={row.decision === 'pending' ? 'draft' : row.decision === 'replace' ? 'mint' : 'neutral'}>{labels[row.decision]}</Badge><h3>{row.task_title}</h3><p>Extra work: <strong>{row.extra_title}</strong></p><p>{row.assignee_name} · Reviewer: {row.reviewer_name} · {row.year}</p><small>{row.approved_fraction ? `Approved replacement: ${percentage(row.approved_fraction)}` : `Requested replacement: ${percentage(row.requested_fraction)}`}</small><p>{row.reason}</p>{row.decision_note && <p className="work-change-decision">Decision: {row.decision_note}</p>}</div>
-      <div className="work-change-actions">{row.can_decide && <button className="btn btn-primary" onClick={() => setModal({ kind: 'decide', row })}>Review work change</button>}{row.can_cancel && <button className="btn btn-secondary" onClick={() => cancel(row)}>Withdraw request</button>}<button className="text-button" onClick={() => setModal({ kind: 'history', row })}>Decision history</button></div>
+      <div className="work-change-actions">{row.can_decide && <button className="btn btn-primary" onClick={() => setModal({ kind: 'decide', row })}>Review work change</button>}{row.can_cancel && (confirmCancelId === row.id ? <><button type="button" className="btn btn-primary btn-small" disabled={cancellingId === row.id} onClick={() => cancel(row)}>{cancellingId === row.id ? 'Withdrawing…' : 'Confirm withdraw'}</button><button type="button" className="btn btn-secondary btn-small" disabled={cancellingId === row.id} onClick={() => setConfirmCancelId(null)}>Cancel</button></> : <button type="button" className="btn btn-secondary" disabled={cancellingId === row.id} onClick={() => setConfirmCancelId(row.id)}>Withdraw request</button>)}<button className="text-button" onClick={() => setModal({ kind: 'history', row })}>Decision history</button></div>
     </article>)}
-    {modal && <Modal title={modal.kind === 'create' ? 'Request work change' : modal.kind === 'decide' ? 'Review work change' : 'Work-change history'} subtitle={modal.row?.task_title} onClose={() => setModal(null)}>
+    {modal && <Modal className="person-modal" title={modal.kind === 'create' ? 'Request work change' : modal.kind === 'decide' ? 'Review work change' : 'Work-change history'} subtitle={modal.row?.task_title} onClose={() => setModal(null)}>
       {modal.kind === 'history' ? <History row={modal.row} onClose={() => setModal(null)} /> : <WorkChangeForm data={scopedData} row={modal.row} onClose={() => setModal(null)} onSaved={saved} />}
     </Modal>}
   </section>;
 }
 
 function History({ row, onClose }) {
-  const snapshot = JSON.parse(row.snapshot);
-  return <><div className="modal-body"><Badge>{labels[row.decision]}</Badge><p className="work-change-note">Requested: {String(row.created_at).slice(0, 16)} UTC · {row.assignee_name}</p><p>{row.reason}</p><div className="form-note work-change-note"><strong>Original work retained</strong><p>{snapshot.original.title} · {percentage(snapshot.original.weight)} of parent work · {Number(snapshot.original.confirmed_progress)}% originally confirmed</p><p>Extra work: {snapshot.extra.title}</p></div>{row.decided_at && <><p>Decided by {row.reviewer_name} · {String(row.decided_at).slice(0, 16)} UTC</p><p>{row.decision_note}</p>{snapshot.decision && <p className="work-change-note">Approved work completion of the original activity: {Number(snapshot.decision.before.assignment.confirmed_progress)}% → {Number(snapshot.decision.after_assignment.confirmed_progress)}%. This records completion at decision time; subsequent approved delivery updates it live.</p>}</>}<p className="work-change-note">KPI targets and monthly outcome evaluation remain separate. This history does not calculate salary.</p></div><div className="modal-footer"><button className="btn btn-secondary" onClick={onClose}>Close</button></div></>;
+  const snapshot = safeJsonParse(row.snapshot, { original: {}, extra: {} });
+  return <><div className="modal-body"><Badge>{labels[row.decision]}</Badge><p className="work-change-note">Requested: {String(row.created_at).slice(0, 16)} UTC · {row.assignee_name}</p><p>{row.reason}</p><div className="form-note work-change-note"><strong>Original work retained</strong><p>{snapshot.original?.title} · {percentage(snapshot.original?.weight || 0)} of parent work · {Number(snapshot.original?.confirmed_progress || 0)}% originally confirmed</p><p>Extra work: {snapshot.extra?.title}</p></div>{row.decided_at && <><p>Decided by {row.reviewer_name} · {String(row.decided_at).slice(0, 16)} UTC</p><p>{row.decision_note}</p>{snapshot.decision && <p className="work-change-note">Approved work completion of the original activity: {Number(snapshot.decision.before?.assignment?.confirmed_progress || 0)}% → {Number(snapshot.decision.after_assignment?.confirmed_progress || 0)}%. This records completion at decision time; subsequent approved delivery updates it live.</p>}</>}<p className="work-change-note">KPI targets and monthly outcome evaluation remain separate. This history does not calculate salary.</p></div><div className="modal-footer"><button className="btn btn-secondary" onClick={onClose}>Close</button></div></>;
 }
 
 function WorkChangeForm({ data, row, onClose, onSaved }) {
@@ -56,7 +62,9 @@ function WorkChangeForm({ data, row, onClose, onSaved }) {
   const extras = data.extra_assignments.filter(extra => task && same(extra.assignee_id, task.assignee_id) && same(extra.department_id, task.department_id) && same(extra.year, task.year));
   const people = data.reassignment_people.filter(person => same(person.department_id, row?.department_id) && !same(person.id, row?.assignee_id));
   async function submit(event) {
-    event.preventDefault(); setBusy(true); setError(null);
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setError(null);
     try {
       const payload = row ? { version: Number(row.version), task_version: Number(row.task_version), extra_version: Number(row.extra_version), decision: form.decision, decision_note: form.decision_note,
         ...(form.decision === 'replace' ? { fraction: Number(form.fraction) / 100 } : {}), ...(form.decision === 'extend_deadline' ? { due_date: form.due_date } : {}), ...(form.decision === 'reassign' ? { assignee_id: Number(form.assignee_id) } : {}) }

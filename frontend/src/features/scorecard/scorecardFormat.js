@@ -117,10 +117,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         <td class="act-cell"><ol class="act-list">${activitiesHtml}</ol></td>
         <td class="center freq-cell">${escapeHtml(frequencyCode(row.frequency))}</td>
         <td class="center weight-cell"><strong>${fmtPct(row.kpi_weight_pct)}</strong></td>
-        <td class="center achieved-cell">
-          <strong>${fmtPct(row.confirmed_progress)}</strong>
-          <div class="sub-meta">Earned: ${fmtPct(row.achieved_contribution_pct)}</div>
-        </td>
+        <td class="center self-eval-cell">&nbsp;</td>
         <td class="center self-eval-cell">&nbsp;</td>
       </tr>`;
     }).join('');
@@ -203,6 +200,398 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
     </div>
   `).join('');
 
+  const immediateSupervisor = (signatories || []).find((_, idx) => idx > 0) || null;
+
+  const appraisalHtml = `
+<div class="appraisal-page">
+  <div class="app-top-bar">
+    <div class="app-brand">
+      <img src="${escapeHtml(absLogo)}" alt="CPSTL Logo" />
+      <div class="app-brand-name">Ceylon Petroleum Storage<br />Terminals Limited</div>
+    </div>
+    <div class="app-title-block">
+      <div class="app-title">PERFORMANCE APPRAISAL ${escapeHtml(year)}</div>
+      <div class="app-subtitle">Appraisal Part – I</div>
+    </div>
+    <div class="app-top-right">
+      <div class="app-top-sinhala">(ඇමුණුම : 02)</div>
+      <div class="app-annex-box">Annexure 9 (Option I)</div>
+    </div>
+  </div>
+
+  <table class="app-table app-info-table">
+    <colgroup>
+      <col style="width:50%" />
+      <col style="width:50%" />
+    </colgroup>
+    <tbody>
+      <tr>
+        <td><strong>Name:</strong> ${escapeHtml(person.name || '')}</td>
+        <td><strong>EPF No:</strong> ${escapeHtml(person.employee_number || '')}</td>
+      </tr>
+      <tr>
+        <td><strong>Date Join:</strong></td>
+        <td><strong>Designation:</strong> ${escapeHtml(person.responsibility_title || person.designation || '')}</td>
+      </tr>
+      <tr>
+        <td><strong>Grade:</strong> ${escapeHtml(person.grade || '')}</td>
+        <td><strong>Type of Employment:</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Function &amp; Location:</strong></td>
+        <td><strong>Department/ Unit:</strong> ${escapeHtml(person.department_name || '')}</td>
+      </tr>
+      <tr>
+        <td><strong>Name of Immediate Supervisor:</strong> ${escapeHtml(immediateSupervisor?.name || '')}</td>
+        <td><strong>Designation &amp; Grade:</strong> ${escapeHtml(immediateSupervisor?.designation || '')}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="app-rating-strip">
+    <div class="app-rating-intro"><strong>The following ratings must be used for overall ratings:</strong></div>
+    <div class="app-rating-grid">
+      <span><strong>3. Outstanding (A)</strong> – Performance is consistently superior</span>
+      <span><strong>2. Excellent (B)</strong> – Performance is routinely above job requirements</span>
+      <span><strong>1. Good (C)</strong> – Performance is regularly competent and dependable</span>
+    </div>
+  </div>
+
+  <div class="app-comp-note">
+    The Immediate Supervisor will pick 6 relevant Competencies which are essential to the employee to carry out his/her job role effectively and mark with 1-5 as per above and the Total Marks will be 30 for the Competencies below.
+  </div>
+
+  <table class="app-table app-comp-table">
+    <colgroup>
+      <col style="width:4.5%" />
+      <col style="width:73.5%" />
+      <col style="width:11%" />
+      <col style="width:11%" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th rowspan="2">No</th>
+        <th rowspan="2">COMPETENCIES</th>
+        <th>Self<br />Evaluation</th>
+        <th>Supervisor<br />Evaluation</th>
+      </tr>
+      <tr>
+        <th colspan="2" class="app-rating-subhead">Rating (1-5) x 6 Competencies</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="app-num">01.</td>
+        <td><strong>PLANNING AND ORGANIZING</strong> – Good at planning and organizing tasks, effectively prioritizing work, and managing others' time to consistently meet deadlines.</td>
+        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">&nbsp;</td>
+      </tr>
+      <tr>
+        <td class="app-num">02.</td>
+        <td><strong>COMMUNICATION / LISTENING / UNDERSTANDABILITY</strong> - Expresses ideas verbally and in writing clearly and firmly to persuade/convince others by explaining/listening to other people's ideas attentively.</td>
+        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">&nbsp;</td>
+      </tr>
+      <tr>
+        <td class="app-num">03.</td>
+        <td><strong>TEAM WORK &amp; ATTITUDE</strong> - Team up and promote mutual trust and pull together towards a set of shared goals &amp; objectives while being flexible and adaptable.</td>
+        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">&nbsp;</td>
+      </tr>
+      <tr>
+        <td class="app-num">04.</td>
+        <td><strong>ACCURACY &amp; TIMELY MANNER</strong> - Completes the tasks within the given deadlines for the agreed time frames, and can always rely on the information provided with accuracy.</td>
+        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">&nbsp;</td>
+      </tr>
+      <tr>
+        <td class="app-num">05.</td>
+        <td><strong>SELF-MOTIVATION</strong> - A self-starter to works energetically and enthusiastically. Ready to face new situations with confidence, even in the face of frustration. Demonstrates a commitment and willingness to take up additional responsibilities.</td>
+        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">&nbsp;</td>
+      </tr>
+      <tr>
+        <td class="app-num">06.</td>
+        <td><strong>PROBLEM SOLVING &amp; DECISION MAKING</strong> – Finding ways to succeed with innovative solutions that improve the organizational systems and procedures, and make effective and appropriate decisions on time.</td>
+        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">&nbsp;</td>
+      </tr>
+      <tr class="app-comp-total">
+        <td colspan="2"><strong>MARKS - 5 MARKS X 6 COMPETENCIES = TOTAL 30</strong></td>
+        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">&nbsp;</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="appraisal-page">
+  <div class="app-final-banner" style="margin-top:0;">Final Evaluation</div>
+
+  <table class="app-table app-final-table">
+    <colgroup>
+      <col style="width:43%" />
+      <col style="width:17%" />
+      <col style="width:18%" />
+      <col style="width:22%" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th>&nbsp;</th>
+        <th>Total Score</th>
+        <th>Self-Evaluation</th>
+        <th>Supervisor Evaluation</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Total Score for KPI's</td>
+        <td class="app-center app-total-score-cell">&nbsp;</td>
+        <td class="app-center">&nbsp;</td>
+        <td class="app-center">&nbsp;</td>
+      </tr>
+      <tr>
+        <td>Total Score for Competencies</td>
+        <td class="app-center app-total-score-cell">&nbsp;</td>
+        <td class="app-center">&nbsp;</td>
+        <td class="app-center">&nbsp;</td>
+      </tr>
+      <tr class="app-bold-row">
+        <td><strong>Total Achieved Score</strong></td>
+        <td class="app-center app-total-score-cell">&nbsp;</td>
+        <td class="app-center">&nbsp;</td>
+        <td class="app-center">&nbsp;</td>
+      </tr>
+      <tr>
+        <td rowspan="3" class="app-center"><strong>Overall Performance Scale</strong></td>
+        <td class="app-center">81%-100%</td>
+        <td rowspan="3" class="app-center"><strong>Final Category</strong></td>
+        <td class="app-center">Outstanding (A)</td>
+      </tr>
+      <tr>
+        <td class="app-center">66%- 80%</td>
+        <td class="app-center">Excellent (B)</td>
+      </tr>
+      <tr>
+        <td class="app-center">65% &amp; Below</td>
+        <td class="app-center">Good (C)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="app-two-col">
+    <div>
+      <div class="app-section-heading">Required Training &amp; Development Needs</div>
+      <table class="app-table app-box-table">
+        <colgroup>
+          <col style="width:44%" />
+          <col style="width:56%" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Appraisee request (Employee)</th>
+            <th>Appraiser requests &amp; recommendations (Immediate Supervisor)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="app-write-box">&nbsp;</td>
+            <td class="app-write-box">&nbsp;</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <div class="app-section-heading">Transfers - If applicable only</div>
+      <table class="app-table app-box-table">
+        <colgroup>
+          <col style="width:40%" />
+          <col style="width:60%" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Appraisee request</th>
+            <th>Appraiser request &amp; justification</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="app-write-box">&nbsp;</td>
+            <td class="app-write-box">&nbsp;</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="app-section-heading">Comments of the Appraisee and the acknowledgement</div>
+  <div class="app-ack-space"></div>
+  <div class="app-ack-dots"></div>
+  <div class="app-ack-row">
+    <span><strong>Agreed / Disagreed</strong></span>
+    <span><strong>Signature of Appraisee &amp; Date</strong></span>
+  </div>
+
+  <table class="app-table app-approval-table">
+    <colgroup>
+      <col style="width:24%" />
+      <col style="width:28%" />
+      <col style="width:18%" />
+      <col style="width:17%" />
+      <col style="width:13%" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th>Recommendation/ Approval</th>
+        <th>Comments</th>
+        <th>Name</th>
+        <th>Signature</th>
+        <th>Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Immediate Supervisor – (Appraiser)</strong></td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><strong>Head of the Function – (Reviewer)</strong></td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><strong>CSO – (Approver)</strong></td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="appraisal-page">
+  <div class="app-hr-heading" style="margin-top:0;">
+    <span><strong>To be completed by HR before the evaluation</strong></span>
+    <span><strong>Leave Record as at ....................................................</strong></span>
+  </div>
+
+  <table class="app-table app-leave-table">
+    <colgroup>
+      <col style="width:14%" />
+      <col style="width:9.5%" />
+      <col style="width:9.5%" />
+      <col style="width:10%" />
+      <col style="width:14.25%" />
+      <col style="width:14.25%" />
+      <col style="width:14.25%" />
+      <col style="width:14.25%" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th>Leave Types</th>
+        <th>Annual</th>
+        <th>Casual</th>
+        <th>Medical</th>
+        <th colspan="4">Any Other</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Entitlement</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td>Utilization</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><strong>Balance</strong></td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table class="app-table app-remarks-table">
+    <colgroup>
+      <col style="width:54%" />
+      <col style="width:23%" />
+      <col style="width:23%" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th>Special Remarks</th>
+        <th>HR Feedback given by</th>
+        <th>Remarks</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>No of unauthorised absenteeism as a ....................%</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td>Training &amp; Development Participation as a ....................%</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td>Participation in the Health Camp - Yes/No</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td>No of Warning Letters issued ............................</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td>Any special remarks on employment status ...................................................</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td>Achievement of Extra Curricular Activities ..................................................</td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td class="app-quarter-cell">
+          <div>Previous years'/Quarter Performance</div>
+          <div class="app-quarter-line">Previous Year Q1 ........... Q2 ........... Q3 ........... Q4 .................</div>
+          <div class="app-quarter-line">Current Year Q1 ................. Q2 ................. Q3 .................</div>
+        </td>
+        <td>&nbsp;</td>
+        <td>&nbsp;</td>
+      </tr>
+    </tbody>
+  </table>
+</div>`;
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -229,7 +618,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   table.scorecard thead { display: table-header-group; }
   table.scorecard tfoot { display: table-row-group; }
   table.scorecard th { background: #e2e8f0; color: #13273d; border: 1px solid #475569; padding: 6px 5px; font-size: 8.5pt; font-weight: 700; text-align: center; vertical-align: middle; }
-  table.scorecard td { border: 1px solid #64748b; padding: 5px 6px; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }
+  table.scorecard td { border: 1px solid #64748b; padding: 7px 6px; vertical-align: middle; word-wrap: break-word; overflow-wrap: break-word; }
   table.scorecard tr { break-inside: avoid; }
   .center { text-align: center; }
   .bsc-cell { font-weight: 700; text-align: center; vertical-align: middle !important; font-size: 8.8pt; }
@@ -280,6 +669,72 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   .sig-meta { font-size: 8pt; color: #334155; margin-top: 1px; }
   .sig-dept { font-size: 7.6pt; color: #64748b; }
   .sig-date { font-size: 8pt; color: #334155; margin-top: 6px; }
+
+  /* ── Appended Performance Appraisal Part - I (Annexure 9 Option I - Landscape) ── */
+  .appraisal-page {
+    break-before: page;
+    page-break-before: always;
+    font-family: "Times New Roman", Times, Georgia, serif;
+    color: #000000;
+    font-size: 9.2pt;
+    line-height: 1.26;
+    width: 100%;
+  }
+  .app-top-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .app-brand { display: flex; align-items: center; gap: 8px; }
+  .app-brand img { width: 38px; height: 38px; object-fit: contain; }
+  .app-brand-name { font-family: Arial, sans-serif; font-size: 9.5pt; font-weight: 600; color: #222; line-height: 1.2; }
+  .app-title-block { text-align: center; }
+  .app-title { font-size: 12pt; font-weight: 700; letter-spacing: 0.02em; }
+  .app-subtitle { font-size: 9.5pt; font-weight: 700; }
+  .app-top-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .app-top-sinhala { font-size: 8.8pt; font-family: "Nirmala UI", "Iskoola Pota", Arial, sans-serif; }
+  .app-annex-box { border: 1px solid #000; padding: 3px 14px; font-weight: 700; font-size: 9pt; }
+
+  table.app-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.app-table th, table.app-table td { border: 1px solid #000; padding: 3.5px 6px; vertical-align: middle; word-wrap: break-word; overflow-wrap: break-word; }
+  table.app-table th { font-weight: 700; text-align: center; background: #ffffff; color: #000; }
+  .app-info-table td { font-size: 8.8pt; padding: 2.5px 6px; }
+
+  .app-rating-strip { margin: 5px 0 3px; font-size: 8.5pt; }
+  .app-rating-intro { margin-bottom: 2px; }
+  .app-rating-grid { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .app-comp-note { font-size: 8.4pt; font-weight: 700; font-style: italic; text-align: center; margin: 4px 0 5px; line-height: 1.22; }
+
+  .app-comp-table th { background: #eef1f5; font-size: 8.8pt; padding: 3.5px 5px; }
+  .app-comp-table .app-rating-subhead { background: #ffffff; font-size: 8.2pt; }
+  .app-comp-table td { font-size: 8.6pt; padding: 4px 6px; vertical-align: middle; }
+  .app-comp-table .app-num { text-align: center; font-weight: 700; }
+  .app-comp-table .app-blank { text-align: center; }
+  .app-comp-total td { font-size: 8.7pt; padding: 4.5px 6px; }
+
+  .app-final-banner { margin-top: 8px; border: 1px solid #000; background: #e5e7eb; text-align: center; font-weight: 700; font-size: 9.5pt; padding: 3px 6px; }
+  .app-final-table { margin-top: 4px; }
+  .app-final-table th { font-size: 9pt; padding: 4px 5px; }
+  .app-final-table td { font-size: 8.8pt; padding: 3.5px 6px; }
+  .app-center { text-align: center; vertical-align: middle !important; }
+
+  .app-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+  .app-section-heading { font-weight: 700; font-size: 9pt; margin: 8px 0 3px; }
+  .app-two-col .app-section-heading { margin-top: 0; }
+  .app-box-table th { font-size: 8.6pt; padding: 3.5px 6px; }
+  .app-write-box { height: 48px; vertical-align: top; }
+
+  .app-ack-space { height: 26px; }
+  .app-ack-dots { border-bottom: 1px dotted #000; margin-bottom: 4px; }
+  .app-ack-row { display: flex; justify-content: space-between; font-size: 9pt; margin-bottom: 6px; padding: 0 2px; }
+
+  .app-approval-table th { font-size: 8.8pt; padding: 4px 5px; }
+  .app-approval-table td { font-size: 8.8pt; padding: 6px 6px; height: 34px; }
+
+  .app-hr-heading { display: flex; justify-content: space-between; gap: 12px; font-size: 9.2pt; margin: 0 0 5px; flex-wrap: wrap; }
+  .app-leave-table th { font-size: 8.8pt; padding: 4px 5px; }
+  .app-leave-table td { font-size: 8.8pt; padding: 4px 6px; height: 24px; }
+  .app-remarks-table { margin-top: -1px; }
+  .app-remarks-table th { font-size: 8.8pt; padding: 4px 6px; }
+  .app-remarks-table td { font-size: 8.8pt; padding: 8px 6px; vertical-align: bottom; }
+  .app-quarter-cell { vertical-align: top !important; padding: 7px 6px !important; }
+  .app-quarter-line { margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -314,8 +769,8 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
       <col style="width:24.2%" />
       <col style="width:3.5%" />
       <col style="width:5.5%" />
-      <col style="width:6%" />
       <col style="width:6.5%" />
+      <col style="width:6%" />
     </colgroup>
     <thead>
       <tr>
@@ -328,8 +783,8 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         <th>Key Activities</th>
         <th>Freq</th>
         <th>KPI Measures</th>
-        <th>Achieved %</th>
         <th>Self Evaluation</th>
+        <th>Supervisor</th>
       </tr>
     </thead>
     <tbody>
@@ -342,7 +797,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
           <span class="sub-total-note"> · Reported Progress: ${fmtPct(summary.overall_reported_pct)}</span>
         </td>
         <td class="center">${fmtPct(summary.total_weight_pct)}</td>
-        <td class="center">${fmtPct(summary.overall_confirmed_pct)}</td>
+        <td class="center self-eval-total">&nbsp;</td>
         <td class="center self-eval-total">&nbsp;</td>
       </tr>
     </tfoot>
@@ -362,6 +817,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
     </div>
   </div>
 </div>
+${appraisalHtml}
 </body>
 </html>`;
 }

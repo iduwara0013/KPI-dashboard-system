@@ -55,6 +55,8 @@ class ScorecardController extends Controller
                     'balance_scorecard' => $category,
                     'kpa_code' => $entry['kpa_code'],
                     'kpa_title' => $entry['kpa_title'],
+                    'plan_order' => $kpaMeta['order'] ?? PHP_INT_MAX,
+                    'seen_order' => count($kpaGroups),
                     'source_kind' => $entry['source_kind'],
                     'raw_weight' => 0.0,
                     'kpis' => [],
@@ -66,6 +68,8 @@ class ScorecardController extends Controller
                     'key' => $kpiKey,
                     'kpi_code' => $entry['kpi_code'],
                     'kpi_title' => $entry['kpi_title'],
+                    'plan_order' => $kpiMeta['order'] ?? PHP_INT_MAX,
+                    'seen_order' => count($kpaGroups[$kpaKey]['kpis']),
                     'target_value' => $entry['target_value'] ?? ($kpiMeta['target_value'] ?? null),
                     'target_unit' => $entry['target_unit'] ?? ($kpiMeta['target_unit'] ?? null),
                     'frequency' => $entry['frequency'] ?? ($kpiMeta['frequency'] ?? null),
@@ -86,22 +90,24 @@ class ScorecardController extends Controller
             $kpaGroups[$kpaKey]['kpis'][$kpiKey]['raw_weight'] += $w;
             $kpaGroups[$kpaKey]['kpis'][$kpiKey]['confirmed_weighted'] += $w * $confirmed;
             $kpaGroups[$kpaKey]['kpis'][$kpiKey]['reported_weighted'] += $w * $reported;
-            $kpaGroups[$kpaKey]['kpis'][$kpiKey]['activities'][] = [
-                'id' => $entry['item_key'],
-                'code' => $entry['activity_code'],
-                'title' => $entry['title'],
-                'activity_title' => $entry['activity_title'],
-                'is_task' => (bool) $entry['is_task'],
-                'raw_weight' => $w,
-                'confirmed_progress' => round($confirmed, 2),
-                'reported_progress' => round($reported, 2),
-                'status' => $entry['status'],
-                'due_date' => $entry['due_date'],
-                'execution_mode' => $entry['execution_mode'] ?? 'delivery',
-                'sla_hours' => $entry['sla_hours'] ?? null,
-                'work_points' => $entry['work_points'],
-                'children' => $entry['children'] ?? [],
-            ];
+            if (($entry['activity_code'] ?? '') !== '') {
+                $kpaGroups[$kpaKey]['kpis'][$kpiKey]['activities'][] = [
+                    'id' => $entry['item_key'],
+                    'code' => $entry['activity_code'],
+                    'title' => $entry['title'],
+                    'activity_title' => $entry['activity_title'],
+                    'is_task' => (bool) $entry['is_task'],
+                    'raw_weight' => $w,
+                    'confirmed_progress' => round($confirmed, 2),
+                    'reported_progress' => round($reported, 2),
+                    'status' => $entry['status'],
+                    'due_date' => $entry['due_date'],
+                    'execution_mode' => $entry['execution_mode'] ?? 'delivery',
+                    'sla_hours' => $entry['sla_hours'] ?? null,
+                    'work_points' => $entry['work_points'],
+                    'children' => $entry['children'] ?? [],
+                ];
+            }
         }
 
         // Normalize weights to 100% and build flat/grouped scorecard rows
@@ -126,12 +132,31 @@ class ScorecardController extends Controller
             if ($oa !== $ob) {
                 return $oa <=> $ob;
             }
+            if ($a['balance_scorecard'] !== $b['balance_scorecard']) {
+                return strcmp($a['balance_scorecard'], $b['balance_scorecard']);
+            }
+            if ($a['plan_order'] !== $b['plan_order']) {
+                return $a['plan_order'] <=> $b['plan_order'];
+            }
+            if ($a['seen_order'] !== $b['seen_order']) {
+                return $a['seen_order'] <=> $b['seen_order'];
+            }
 
-            return strcmp($a['balance_scorecard'].$a['kpa_code'], $b['balance_scorecard'].$b['kpa_code']);
+            return strcmp($a['kpa_code'], $b['kpa_code']);
         });
 
         $alignmentCtrl = app(KpiAlignmentController::class);
         foreach ($kpaGroups as $kpa) {
+            uasort($kpa['kpis'], function (array $a, array $b): int {
+                if ($a['plan_order'] !== $b['plan_order']) {
+                    return $a['plan_order'] <=> $b['plan_order'];
+                }
+                if ($a['seen_order'] !== $b['seen_order']) {
+                    return $a['seen_order'] <=> $b['seen_order'];
+                }
+
+                return strcmp($a['kpi_code'], $b['kpi_code']);
+            });
             $kpaWeightPct = $totalWeight > 0 ? round(($kpa['raw_weight'] / $totalWeight) * 100, 2) : 0.0;
             $kpaConfirmedWeighted = 0.0;
             $kpiComputed = [];
@@ -665,6 +690,51 @@ class ScorecardController extends Controller
                     'children' => $children,
                 ]);
             }
+
+            // Include published KPIs that have no activities so they still appear on the scorecard
+            $snapshot = DB::table('performance_plan_versions')
+                ->where('plan_id', $plan->id)
+                ->where('version', $plan->published_revision)
+                ->value('snapshot');
+            $doc = json_decode($snapshot ?? '{}', true);
+            foreach ($doc['kpas'] ?? [] as $kpa) {
+                $kpaWeight = (float) ($kpa['weight'] ?? 0);
+                foreach ($kpa['kpis'] ?? [] as $kpi) {
+                    if (! empty($kpi['activities'])) {
+                        continue;
+                    }
+                    $kpiWeight = (float) ($kpi['weight'] ?? 0);
+                    $entries->push([
+                        'item_key' => 'plan:'.$plan->id.':'.$kpi['code'].':no-act',
+                        'plan_id' => (int) $plan->id,
+                        'plan_code' => (string) $plan->code,
+                        'department_id' => (int) ($kpa['department_id'] ?? 0),
+                        'source_kind' => 'Annual Plan',
+                        'kpa_code' => (string) $kpa['code'],
+                        'kpa_title' => (string) ($kpa['title'] ?? ''),
+                        'kpi_code' => (string) $kpi['code'],
+                        'kpi_title' => (string) ($kpi['title'] ?? ''),
+                        'activity_code' => '',
+                        'title' => '',
+                        'activity_title' => '',
+                        'is_task' => false,
+                        'target_value' => $kpi['target_value'] ?? null,
+                        'target_unit' => $kpi['target_unit'] ?? null,
+                        'frequency' => $kpi['frequency'] ?? null,
+                        'direction' => $kpi['direction'] ?? null,
+                        'source_document' => $kpi['source_document'] ?? null,
+                        'contribution_weight' => $kpaWeight * $kpiWeight,
+                        'confirmed_progress' => 0.0,
+                        'reported_progress' => 0.0,
+                        'status' => 'unassigned',
+                        'due_date' => null,
+                        'execution_mode' => 'delivery',
+                        'sla_hours' => null,
+                        'work_points' => null,
+                        'children' => [],
+                    ]);
+                }
+            }
         }
 
         return $entries;
@@ -725,18 +795,20 @@ class ScorecardController extends Controller
             $doc = json_decode($snapshot ?? '{}', true);
             $kpas = [];
             $kpis = [];
-            foreach ($doc['kpas'] ?? [] as $kpa) {
+            foreach ($doc['kpas'] ?? [] as $kpaIdx => $kpa) {
                 $kpas[$kpa['code']] = [
                     'category' => $kpa['category'] ?? null,
                     'title' => $kpa['title'] ?? '',
+                    'order' => $kpaIdx,
                 ];
-                foreach ($kpa['kpis'] ?? [] as $kpi) {
+                foreach ($kpa['kpis'] ?? [] as $kpiIdx => $kpi) {
                     $kpis[$kpi['code']] = [
                         'target_value' => $kpi['target_value'] ?? null,
                         'target_unit' => $kpi['target_unit'] ?? null,
                         'frequency' => $kpi['frequency'] ?? null,
                         'direction' => $kpi['direction'] ?? null,
                         'source_document' => $kpi['source_document'] ?? null,
+                        'order' => $kpiIdx,
                     ];
                 }
             }

@@ -54,6 +54,7 @@
 }
 @media (max-width: 900px) {
   .md-shell .md-main { margin-left: 0; }
+  .md-shell .nav-scrim { display: block; position: fixed; inset: 0; background: #16243b66; border: 0; z-index: 35; }
   .md-shell .executive-sidebar { width: 276px; max-width: calc(100vw - 42px); transform: translateX(-100%); visibility: hidden; transition: transform .2s, visibility .2s; }
   .md-shell .executive-sidebar.sidebar-open { transform: translateX(0); visibility: visible; }
 }

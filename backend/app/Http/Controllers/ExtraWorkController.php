@@ -69,9 +69,9 @@ class ExtraWorkController extends Controller
     private function scope(Request $request): Collection
     {
         $user = $request->user();
-        abort_unless($user?->is_active && in_array($user->system_role, ['member', 'md', 'plan_editor'], true), 403);
+        abort_unless($user?->is_active && \App\Support\UserAccessMatrix::can($user, 'extra_work'), 403);
 
-        return $user->system_role === 'md' ? DB::table('departments')->where('is_active', true)->pluck('id') : RequirePlanningAccess::departmentIds($user);
+        return in_array($user->system_role, ['md', 'super_admin'], true) ? DB::table('departments')->where('is_active', true)->pluck('id') : RequirePlanningAccess::departmentIds($user);
     }
 
     private function tasks(int $assignment): Collection

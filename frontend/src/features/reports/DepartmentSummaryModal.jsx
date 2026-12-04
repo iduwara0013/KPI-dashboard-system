@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, FileDown, FileSpreadsheet, LoaderCircle, Lock, Printer } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Badge, ErrorBox, Modal } from '../../components/ui.jsx';
@@ -20,20 +20,29 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
   const [freezePeriod, setFreezePeriod] = useState('Q1');
   const [freezeNote, setFreezeNote] = useState('');
   const [freezing, setFreezing] = useState(false);
+  const [confirmFreeze, setConfirmFreeze] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const requestSeq = useRef(0);
 
   async function loadSummary(dept, yr) {
-    if (!dept || !yr) return;
+    const yearNum = Number(yr);
+    if (!dept || !yr || String(yr).length !== 4 || !Number.isInteger(yearNum) || yearNum < 2000 || yearNum > 2100) {
+      setLoading(false);
+      return;
+    }
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     setSelectedSnapshotId('live');
     setSnapshotRecord(null);
+    setConfirmFreeze(false);
     try {
-      const result = await request(`/reports/department/${dept}/${yr}`);
-      setData(result);
+      const result = await request(`/reports/department/${dept}/${yearNum}`);
+      if (seq === requestSeq.current) setData(result);
     } catch (err) {
-      setError(err);
+      if (seq === requestSeq.current) setError(err);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }
 
@@ -44,24 +53,32 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
   async function selectView(value) {
     setSelectedSnapshotId(value);
     setNotice('');
+    setConfirmFreeze(false);
     if (value === 'live') {
+      requestSeq.current += 1;
       setSnapshotRecord(null);
       return;
     }
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
       const result = await request(`/reports/appraisals/${value}`);
-      setSnapshotRecord(result);
+      if (seq === requestSeq.current) setSnapshotRecord(result);
     } catch (err) {
-      setError(err);
+      if (seq === requestSeq.current) setError(err);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }
 
   async function freezeAppraisal(e) {
     e.preventDefault();
+    if (freezing) return;
+    if (!confirmFreeze) {
+      setConfirmFreeze(true);
+      return;
+    }
     setFreezing(true);
     setError(null);
     setNotice('');
@@ -79,6 +96,7 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
         },
       });
       setFreezeNote('');
+      setConfirmFreeze(false);
       setNotice(res.message || 'Appraisal period frozen.');
       await loadSummary(departmentId, year);
     } catch (err) {
@@ -106,7 +124,8 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
   }
 
   function printPdf() {
-    if (!activeSummary) return;
+    if (!activeSummary || printing) return;
+    setPrinting(true);
     const logoUrl = `${window.location.origin}/cpstl-logo.png`;
     const html = buildDepartmentSummaryHtml(activeSummary, logoUrl, activeMeta);
     const iframe = document.createElement('iframe');
@@ -117,30 +136,41 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
     iframe.style.width = '0';
     iframe.style.height = '0';
     iframe.style.border = '0';
-    document.body.appendChild(iframe);
+    iframe.style.visibility = 'hidden';
+    iframe.style.pointerEvents = 'none';
 
     let cleaned = false;
+    let fallbackTimer = null;
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
-      setTimeout(() => { iframe.remove(); }, 1000);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      window.removeEventListener('focus', cleanup);
+      setPrinting(false);
+      setTimeout(() => {
+        iframe.remove();
+        window.focus();
+      }, 250);
     };
 
+    fallbackTimer = setTimeout(cleanup, 5000);
     iframe.onload = () => {
       try {
         const win = iframe.contentWindow;
         if (!win) { cleanup(); return; }
         win.addEventListener?.('afterprint', cleanup, { once: true });
+        window.addEventListener('focus', cleanup, { once: true });
         win.focus();
-        setTimeout(() => {
-          try { win.print(); } finally { setTimeout(cleanup, 2500); }
-        }, 120);
+        win.print();
       } catch {
+        // Fallback cleanup below handles any print error
+      } finally {
         cleanup();
       }
     };
 
     iframe.srcdoc = html;
+    document.body.appendChild(iframe);
   }
 
   const frozenCodes = new Set((data?.snapshots || []).map(s => s.period_code));
@@ -186,8 +216,8 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
             <button type="button" className="btn btn-secondary" disabled={loading || !activeSummary} onClick={exportCsv}>
               <FileSpreadsheet size={16} />Export Excel (CSV)
             </button>
-            <button type="button" className="btn btn-primary" disabled={loading || !activeSummary} onClick={printPdf}>
-              <Printer size={16} />Print / Save PDF
+            <button type="button" className="btn btn-primary" disabled={loading || printing || !activeSummary} onClick={printPdf}>
+              <Printer size={16} />{printing ? 'Preparing PDF…' : 'Print / Save PDF'}
             </button>
           </div>
         </div>
@@ -218,11 +248,11 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
           {data?.can_freeze && selectedSnapshotId === 'live' && availablePeriods.length > 0 && (
             <form className="dept-summary-freeze-box" onSubmit={freezeAppraisal}>
               <strong><Lock size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />Freeze Official Appraisal Snapshot (Immutable)</strong>
-              <p style={{ margin: '3px 0 0', fontSize: 12.5, color: '#78350f' }}>
+              <p className="dept-summary-freeze-copy">
                 Permanently locks the current department scores for HR / appraisal review. Future edits will not alter a frozen snapshot.
               </p>
               <div className="dept-summary-freeze-row">
-                <select value={availablePeriods.some(([c]) => c === freezePeriod) ? freezePeriod : availablePeriods[0][0]} onChange={e => setFreezePeriod(e.target.value)}>
+                <select aria-label="Appraisal period to freeze" value={availablePeriods.some(([c]) => c === freezePeriod) ? freezePeriod : availablePeriods[0][0]} onChange={e => { setFreezePeriod(e.target.value); setConfirmFreeze(false); }}>
                   {availablePeriods.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
                 </select>
                 <input
@@ -231,9 +261,20 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
                   value={freezeNote}
                   onChange={e => setFreezeNote(e.target.value)}
                 />
-                <button className="btn btn-primary btn-small" disabled={freezing}>
-                  <Lock size={14} />{freezing ? 'Freezing…' : 'Freeze period'}
-                </button>
+                {confirmFreeze ? (
+                  <>
+                    <button type="submit" className="btn btn-primary btn-small" disabled={freezing}>
+                      <Lock size={14} />{freezing ? 'Freezing…' : 'Confirm permanent freeze'}
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-small" disabled={freezing} onClick={() => setConfirmFreeze(false)}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button type="submit" className="btn btn-primary btn-small" disabled={freezing}>
+                    <Lock size={14} />Freeze period
+                  </button>
+                )}
               </div>
             </form>
           )}
@@ -258,13 +299,13 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
                     <td><code>{person.employee_number || '—'}</code></td>
                     <td>
                       <strong>{person.name}</strong>
-                      <div style={{ fontSize: 12, color: '#64748b' }}>{person.designation || '—'}{person.grade ? ` · Grade ${person.grade}` : ''}</div>
+                      <div className="dept-summary-subtext">{person.designation || '—'}{person.grade ? ` · Grade ${person.grade}` : ''}</div>
                     </td>
                     <td><Badge>{person.responsibility === 'hof' ? 'HOF' : person.responsibility === 'manager' ? 'Manager' : 'Employee'}</Badge></td>
                     <td className="num">{person.responsibility_count}</td>
                     <td className="num"><strong>{fmtPct(person.confirmed_completion)}</strong></td>
                     <td className="num">{fmtPct(person.timeliness_score)}</td>
-                    <td className="num" style={{ color: Number(person.deduction_total_pct) > 0 ? '#b91c1c' : undefined }}>
+                    <td className={`num ${Number(person.deduction_total_pct) > 0 ? 'dept-summary-deduct' : ''}`}>
                       {Number(person.deduction_total_pct) > 0 ? `-${person.deduction_total_pct}% (${person.deduction_count})` : '0%'}
                     </td>
                     <td className="num">{person.monthly_approved} / {person.monthly_submissions}</td>
@@ -278,8 +319,8 @@ export default function DepartmentSummaryModal({ departments = [], initialDepart
       <div className="modal-footer">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
         {activeSummary && (
-          <button type="button" className="btn btn-primary" onClick={printPdf}>
-            <FileDown size={15} />Download / Print PDF
+          <button type="button" className="btn btn-primary" disabled={loading || printing} onClick={printPdf}>
+            <FileDown size={15} />{printing ? 'Preparing PDF…' : 'Print / Save PDF'}
           </button>
         )}
       </div>

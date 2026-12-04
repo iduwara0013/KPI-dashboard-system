@@ -36,7 +36,7 @@ html[data-theme="dark"] :is(input, select, textarea) { color-scheme: dark; }
 html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color: #8299b3; }
 html[data-theme="dark"] input:-webkit-autofill { -webkit-text-fill-color: #e0eaf6; -webkit-box-shadow: 0 0 0 1000px #1d3049 inset; caret-color: #fff; }
 html[data-theme="dark"] svg text { fill: #b4c5da; }
-html[data-theme="dark"] .org-chart-canvas { background-color: var(--canvas); }
+html[data-theme="dark"] .org-canvas, html[data-theme="dark"] .org-chart-canvas { background-color: var(--canvas); background-image: radial-gradient(rgba(148, 163, 184, 0.16) 0.9px, transparent 0.9px); }
 html[data-theme="dark"] .access-page { background: var(--canvas); }
 html[data-theme="dark"] .access-input input { color: var(--ink); }
 html[data-theme="dark"] .access-input { background: #102034; }
@@ -44,9 +44,13 @@ html[data-theme="dark"] .access-panel h2 { color: #edf3fa; }
 html[data-theme="dark"] .access-story h1 { color: #fff; }
 html[data-theme="dark"] .access-story h1 > span { color: #f59988; }
 html[data-theme="dark"] .access-submit, html[data-theme="dark"] .btn-primary { color: #fff; }
-body:has(.tv-display) .theme-toggle { opacity: 0; transition: opacity .2s; }
-body:has(.tv-display .tv-controls-dock.is-visible) .theme-toggle { opacity: 1; bottom: 100px; }
-body:has(.tv-display) .theme-toggle:is(:hover, :focus-visible) { opacity: 1; }
-@media (max-width: 600px) { .theme-toggle { right: 14px; bottom: 12px; min-height: 40px; padding-right: 11px; font-size: 12px; } }
+html[data-theme="dark"] .photo-remove-btn:hover { background: var(--theme-red-bg); border-color: rgba(239, 68, 68, 0.45); }
+.toast { bottom: 74px !important; right: 22px !important; }
+.field-error { color: var(--theme-red, #b91c1c) !important; font-weight: 600; }
+.modal-header .modal-title-icon { display: inline-grid; place-items: center; vertical-align: middle; margin-right: 8px; }
+.monthly-kpi:not(.workspace-embedded) { padding-bottom: 84px; }
+.access-page { padding-bottom: 72px; }
+body:has(.tv-display) .theme-toggle { display: none !important; }
+@media (max-width: 600px) { .theme-toggle { right: 14px; bottom: 12px; min-height: 40px; padding-right: 11px; font-size: 12px; } .toast { bottom: 64px !important; right: 14px !important; } }
 @media print { .theme-toggle { display: none; } }
 @media (prefers-reduced-motion: reduce) { .theme-toggle { transition: none !important; } }

@@ -22,7 +22,9 @@ class ServiceIncidentController extends Controller
         $userDepts = DB::table('department_memberships')->where('user_id', $user->id)->get();
         $userDeptIds = $userDepts->pluck('department_id')->map(fn ($id) => (int) $id)->all();
         $hofDeptIds = $userDepts->where('responsibility', 'hof')->pluck('department_id')->map(fn ($id) => (int) $id)->all();
-        $editorDeptIds = $user->system_role === 'plan_editor' ? RequirePlanningAccess::departmentIds($user)->all() : [];
+        $managerOrHofDeptIds = $userDepts->whereIn('responsibility', ['hof', 'manager'])->pluck('department_id')->map(fn ($id) => (int) $id)->all();
+        $editorDeptIds = RequirePlanningAccess::canEdit($user) ? RequirePlanningAccess::departmentIds($user)->all() : [];
+        $isGlobalViewer = in_array($user->system_role, ['super_admin', 'md'], true);
 
         // All active assignments for operational/service reporting and supervisor deductions
         $assignments = [];
@@ -65,6 +67,11 @@ class ServiceIncidentController extends Controller
                     : ($assignee?->name ?? 'Assigned owner');
                 $canSuperviseAny = $this->canSuperviseAssignment((int) $user->id, $asgn, $hofDeptIds)
                     || collect($targetTasks)->contains(fn ($t) => $t['can_supervise']);
+                $visibleTargetTasks = $isGlobalViewer
+                    ? $targetTasks
+                    : ($canSuperviseAny
+                        ? array_values(array_filter($targetTasks, fn ($t) => $t['can_supervise'] || $this->canSuperviseAssignment((int) $user->id, $asgn, $hofDeptIds)))
+                        : []);
                 $item = [
                     'id' => (int) $asgn->id,
                     'plan_id' => (int) $plan->id,
@@ -79,10 +86,10 @@ class ServiceIncidentController extends Controller
                     'owner_id' => (int) $asgn->owner_id,
                     'assignee_id' => $effectiveAssigneeId,
                     'assignee_name' => $assigneeDisplayName,
-                    'assignee_epf' => count($targetTasks) > 1 ? '' : ($assignee?->employee_number ?? ''),
-                    'confirmed_progress' => round((float) $asgn->confirmed_progress, 2),
+                    'assignee_epf' => ($isGlobalViewer || $canSuperviseAny) ? (count($targetTasks) > 1 ? '' : ($assignee?->employee_number ?? '')) : '',
+                    'confirmed_progress' => ($isGlobalViewer || $canSuperviseAny) ? round((float) $asgn->confirmed_progress, 2) : null,
                     'can_supervise' => $canSuperviseAny,
-                    'target_tasks' => $targetTasks,
+                    'target_tasks' => $visibleTargetTasks,
                 ];
                 $assignments[] = $item;
                 $assignmentMap[(int) $asgn->id] = $item;
@@ -100,24 +107,45 @@ class ServiceIncidentController extends Controller
             ->get(['t.id', 't.title', 'a.department_id', 't.due_date']);
 
         $allIncidents = DB::table('service_incidents')->orderByDesc('id')->get();
-        $visible = $allIncidents->filter(function ($row) use ($user, $userDeptIds, $editorDeptIds): bool {
+        $visible = $allIncidents->filter(function ($row) use ($user, $userDeptIds, $hofDeptIds, $editorDeptIds, $allTasksById): bool {
             if (in_array($user->system_role, ['super_admin', 'md'], true)) {
                 return true;
             }
-            if ($user->system_role === 'plan_editor') {
-                return in_array((int) $row->affected_department_id, $editorDeptIds, true)
-                    || in_array((int) $row->responsible_department_id, $editorDeptIds, true);
+            if ((int) $row->reported_by === (int) $user->id
+                || (int) $row->responsible_user_id === (int) $user->id
+                || (int) ($row->decided_by ?? 0) === (int) $user->id) {
+                return true;
             }
 
-            return (int) $row->reported_by === (int) $user->id
-                || (int) $row->responsible_user_id === (int) $user->id
-                || in_array((int) $row->affected_department_id, $userDeptIds, true)
+            // Supervisor deductions are confidential: visible only to the penalized person,
+            // the deciding supervisor, department HOF, or managers above the penalized person.
+            if ($row->kind === 'deduction') {
+                $targetTask = $row->target_task_id ? $allTasksById->get((int) $row->target_task_id) : null;
+                if ($targetTask && (int) $targetTask->assignee_id === (int) $user->id) {
+                    return true;
+                }
+                if (in_array((int) $row->responsible_department_id, $hofDeptIds, true)) {
+                    return true;
+                }
+                $targetUid = (int) ($targetTask?->assignee_id ?? $row->responsible_user_id ?? 0);
+
+                return $targetUid > 0 && $this->canSupervise((int) $user->id, $targetUid, (int) $row->responsible_department_id, $hofDeptIds);
+            }
+
+            if ($editorDeptIds !== [] && (
+                in_array((int) $row->affected_department_id, $editorDeptIds, true)
+                || in_array((int) $row->responsible_department_id, $editorDeptIds, true)
+            )) {
+                return true;
+            }
+
+            return in_array((int) $row->affected_department_id, $userDeptIds, true)
                 || in_array((int) $row->responsible_department_id, $userDeptIds, true);
         })->values();
 
         $attachments = EvidenceAttachmentController::forItems('service_incident', $visible->pluck('id')->map(fn ($id) => (int) $id)->all());
 
-        $incidents = $visible->map(function ($row) use ($user, $deptNames, $people, $assignmentMap, $attachments, $hofDeptIds, $userDeptIds, $allTasksById): array {
+        $incidents = $visible->map(function ($row) use ($user, $deptNames, $people, $assignmentMap, $attachments, $hofDeptIds, $managerOrHofDeptIds, $userDeptIds, $allTasksById): array {
             $asgn = $row->work_assignment_id ? ($assignmentMap[(int) $row->work_assignment_id] ?? null) : null;
             $targetTask = $row->target_task_id ? $allTasksById->get((int) $row->target_task_id) : null;
             $startedAt = $row->started_at ? strtotime((string) $row->started_at) : null;
@@ -173,9 +201,9 @@ class ServiceIncidentController extends Controller
                 'decided_at' => $row->decided_at,
                 'version' => (int) $row->version,
                 'attachments' => $attachments[(int) $row->id] ?? [],
-                'can_acknowledge' => $user->system_role === 'member' && $row->status === 'open' && ($inResponsibleDept || (int) $row->responsible_user_id === (int) $user->id),
-                'can_resolve' => $user->system_role === 'member' && in_array($row->status, ['open', 'acknowledged'], true) && ($inResponsibleDept || (int) $row->responsible_user_id === (int) $user->id),
-                'can_dispute' => $user->system_role === 'member' && in_array($row->status, ['open', 'acknowledged'], true) && $inResponsibleDept,
+                'can_acknowledge' => $user->system_role === 'member' && $row->kind === 'incident' && $row->status === 'open' && ($inResponsibleDept || (int) $row->responsible_user_id === (int) $user->id),
+                'can_resolve' => $user->system_role === 'member' && $row->kind === 'incident' && in_array($row->status, ['open', 'acknowledged'], true) && ($inResponsibleDept || (int) $row->responsible_user_id === (int) $user->id),
+                'can_dispute' => $user->system_role === 'member' && $row->kind === 'incident' && in_array($row->status, ['open', 'acknowledged'], true) && (in_array((int) $row->responsible_department_id, $managerOrHofDeptIds, true) || $canDeduct),
                 'can_deduct' => $canDeduct && in_array($row->status, ['open', 'acknowledged', 'resolved', 'closed'], true),
             ];
         })->values()->all();
@@ -209,6 +237,33 @@ class ServiceIncidentController extends Controller
         ]);
 
         $incidentId = DB::transaction(function () use ($request, $user, $data): int {
+            if ($user->system_role !== 'super_admin') {
+                $allowedAffectedDepts = DB::table('department_memberships')
+                    ->where('user_id', $user->id)
+                    ->pluck('department_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->merge(RequirePlanningAccess::canEdit($user) ? RequirePlanningAccess::departmentIds($user) : collect())
+                    ->unique()
+                    ->all();
+                abort_unless(
+                    in_array((int) $data['affected_department_id'], $allowedAffectedDepts, true),
+                    403,
+                    'You can only report service incidents on behalf of your own department.'
+                );
+            }
+            if (! empty($data['blocked_task_id'])) {
+                $blockedTask = DB::table('delivery_tasks as t')
+                    ->join('work_assignments as a', 'a.id', '=', 't.assignment_id')
+                    ->where('t.id', (int) $data['blocked_task_id'])
+                    ->where('t.is_active', true)
+                    ->first(['t.assignee_id', 'a.department_id']);
+                abort_unless($blockedTask, 422, 'Selected blocked task is not active.');
+                if ($user->system_role !== 'super_admin') {
+                    $taskAuthorized = (int) $blockedTask->assignee_id === (int) $user->id
+                        || (int) $blockedTask->department_id === (int) $data['affected_department_id'];
+                    abort_unless($taskAuthorized, 403, 'You can only link a blocked task belonging to you or your affected department.');
+                }
+            }
             $assignment = isset($data['work_assignment_id']) ? DB::table('work_assignments')->find($data['work_assignment_id']) : null;
             if ($assignment) {
                 abort_unless((int) $assignment->department_id === (int) $data['responsible_department_id'], 422, 'Selected activity must belong to the responsible department.');
@@ -341,13 +396,37 @@ class ServiceIncidentController extends Controller
     {
         $user = $request->user();
         abort_unless($user && $user->is_active && $user->system_role === 'member', 403);
-        $data = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:2000'],
+            'version' => ['sometimes', 'integer', 'min:1'],
+        ]);
 
         DB::transaction(function () use ($request, $user, $incident, $data): void {
             $row = DB::table('service_incidents')->where('id', $incident)->lockForUpdate()->first();
             abort_unless($row, 404);
-            $inDept = DB::table('department_memberships')->where('user_id', $user->id)->where('department_id', $row->responsible_department_id)->exists();
-            abort_unless($inDept, 403);
+            abort_unless(
+                $row->kind === 'incident' && in_array($row->status, ['open', 'acknowledged'], true),
+                409,
+                'Only open or acknowledged service incidents can be disputed.'
+            );
+            if (isset($data['version'])) {
+                abort_unless((int) $row->version === (int) $data['version'], 409, 'This incident changed. Refresh and try again.');
+            }
+            $hofDeptIds = DB::table('department_memberships')
+                ->where('user_id', $user->id)
+                ->where('responsibility', 'hof')
+                ->pluck('department_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            $isDeptLeader = DB::table('department_memberships')
+                ->where('user_id', $user->id)
+                ->where('department_id', $row->responsible_department_id)
+                ->whereIn('responsibility', ['hof', 'manager'])
+                ->exists();
+            $canSuperviseResponsible = $row->responsible_user_id
+                ? $this->canSupervise((int) $user->id, (int) $row->responsible_user_id, (int) $row->responsible_department_id, $hofDeptIds)
+                : false;
+            abort_unless($isDeptLeader || $canSuperviseResponsible, 403, 'Only a manager or Head of Function in the responsible department can dispute an open incident.');
 
             DB::table('service_incidents')->where('id', $incident)->update([
                 'status' => 'disputed',
@@ -378,13 +457,25 @@ class ServiceIncidentController extends Controller
             'work_assignment_id' => ['nullable', 'integer', 'exists:work_assignments,id'],
             'target_task_id' => ['nullable', 'integer', 'exists:delivery_tasks,id'],
             'target_user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'version' => ['sometimes', 'integer', 'min:1'],
         ]);
 
         DB::transaction(function () use ($request, $user, $incident, $data): void {
             $row = DB::table('service_incidents')->where('id', $incident)->lockForUpdate()->first();
             abort_unless($row, 404);
+            if (isset($data['version'])) {
+                abort_unless((int) $row->version === (int) $data['version'], 409, 'This incident changed. Refresh and try again.');
+            }
+            $previousAssignmentId = $row->work_assignment_id ? (int) $row->work_assignment_id : null;
             $assignmentId = (int) ($data['work_assignment_id'] ?? $row->work_assignment_id ?? 0);
             $assignment = $assignmentId ? DB::table('work_assignments')->find($assignmentId) : null;
+            if ($assignment) {
+                abort_unless(
+                    (int) $assignment->department_id === (int) $row->responsible_department_id,
+                    422,
+                    'Selected activity must belong to the responsible department.'
+                );
+            }
             $explicitTargetTaskId = array_key_exists('target_task_id', $data)
                 ? ($data['target_task_id'] ? (int) $data['target_task_id'] : null)
                 : ($row->target_task_id ? (int) $row->target_task_id : null);
@@ -395,7 +486,7 @@ class ServiceIncidentController extends Controller
 
             $hofDeptIds = DB::table('department_memberships')->where('user_id', $user->id)->where('responsibility', 'hof')->pluck('department_id')->map(fn ($id) => (int) $id)->all();
             $authorized = $targetTask && $assignment
-                ? $this->canSupervise((int) $user->id, (int) $targetTask->assignee_id, (int) $assignment->department_id, $hofDeptIds)
+                ? $this->canSupervise((int) $user->id, (int) $targetTask->assignee_id, (int) $row->responsible_department_id, $hofDeptIds)
                 : ($assignment
                     ? $this->canSuperviseAssignment((int) $user->id, $assignment, $hofDeptIds)
                     : $this->canSupervise((int) $user->id, $targetUserId, (int) $row->responsible_department_id, $hofDeptIds));
@@ -415,6 +506,9 @@ class ServiceIncidentController extends Controller
                 'updated_at' => now(),
             ]);
 
+            if ($previousAssignmentId && (! $assignment || $previousAssignmentId !== (int) $assignment->id)) {
+                $this->syncOperationalAssignment($previousAssignmentId);
+            }
             if ($assignment) {
                 $this->syncOperationalAssignment((int) $assignment->id);
             }

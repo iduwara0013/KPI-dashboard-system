@@ -76,7 +76,10 @@ class SessionController extends Controller
 
     public function changePassword(Request $request): JsonResponse
     {
-        $data = $request->validate(['current_password' => ['required', 'string'], 'password' => ['required', 'string', 'min:6', 'max:128', 'confirmed']]);
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', \Illuminate\Validation\Rules\Password::min(8)->letters()->numbers(), 'max:128', 'confirmed'],
+        ]);
         $user = DB::transaction(function () use ($request, $data): User {
             $user = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
             abort_unless($user->is_active, 403);

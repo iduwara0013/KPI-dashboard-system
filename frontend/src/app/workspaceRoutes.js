@@ -66,17 +66,21 @@ export function resolveWorkspace(pathname, user) {
   return { workspace, page };
 }
 
+function featureWorkspace(user) {
+  if (user.system_role === 'md') return 'md';
+  if (user.system_role === 'plan_editor' || (Boolean(user.access?.plan_editor) && user.system_role !== 'member')) return 'planning';
+  if (user.workspaces?.includes('hof')) return 'hof';
+  return 'delivery';
+}
+
 export function extraWorkPath(user) {
-  const workspace = user.system_role === 'md' ? 'md' : user.system_role === 'plan_editor' ? 'planning' : user.workspaces?.includes('hof') ? 'hof' : 'delivery';
-  return workspacePath(workspace, 'extra');
+  return workspacePath(featureWorkspace(user), 'extra');
 }
 
 export function incidentsPath(user) {
-  const workspace = user.system_role === 'md' ? 'md' : user.system_role === 'plan_editor' ? 'planning' : user.workspaces?.includes('hof') ? 'hof' : 'delivery';
-  return workspacePath(workspace, 'incidents');
+  return workspacePath(featureWorkspace(user), 'incidents');
 }
 
 export function documentsPath(user) {
-  const workspace = user.system_role === 'md' ? 'md' : user.system_role === 'plan_editor' ? 'planning' : user.workspaces?.includes('hof') ? 'hof' : 'delivery';
-  return workspacePath(workspace, 'documents');
+  return workspacePath(featureWorkspace(user), 'documents');
 }

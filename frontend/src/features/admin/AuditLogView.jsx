@@ -198,10 +198,12 @@ export default function AuditLogView({ data, onNotify }) {
 
   async function loadOlder() {
     if (!hasMore || !nextBeforeId || loadingMore) return;
+    const seq = requestSeq.current;
     setLoadingMore(true);
     setError(null);
     try {
       const result = await request(`/admin/activity?${buildParams({ limit: 60, before_id: nextBeforeId })}`);
+      if (seq !== requestSeq.current) return;
       setRawItems(prev => {
         const seen = new Set(prev.map(i => i.id));
         return [...prev, ...(result.items || []).filter(i => !seen.has(i.id))];
@@ -209,9 +211,9 @@ export default function AuditLogView({ data, onNotify }) {
       setHasMore(Boolean(result.has_more));
       setNextBeforeId(result.next_before_id ?? null);
     } catch (err) {
-      setError(err);
+      if (seq === requestSeq.current) setError(err);
     } finally {
-      setLoadingMore(false);
+      if (seq === requestSeq.current) setLoadingMore(false);
     }
   }
 

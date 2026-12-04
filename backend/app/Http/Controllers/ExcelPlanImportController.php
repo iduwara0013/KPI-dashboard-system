@@ -758,7 +758,7 @@ class ExcelPlanImportController extends Controller
             $this->invalid('The workbook is incomplete or exceeds the import size limit.');
         }
         $xml = $zip->getFromName($path);
-        if ($xml === false || str_contains($xml, "\0") || str_contains($xml, '<!DOCTYPE')) {
+        if ($xml === false || str_contains($xml, "\0") || stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
             $this->invalid('The workbook contains unsupported XML.');
         }
         $document = simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);

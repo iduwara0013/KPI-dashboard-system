@@ -33,9 +33,14 @@
 .delivery-modal .delivery-progress-picker input[type=range]{width:100%;height:6px;display:block;margin:15px 0 21px;accent-color:#83ccb0;cursor:pointer}
 .delivery-modal .delivery-progress-picker input[type=range]:focus-visible{outline:2px solid var(--theme-line,#b7d9f5);outline-offset:5px}
 .delivery-modal .delivery-progress-presets{display:flex;gap:8px;justify-content:space-between}
-.delivery-modal .delivery-progress-presets>button{flex:1;background:#ffffff08;border:1px solid #ffffff25;border-radius:6px;padding:7px 5px;color:#c9daeb;font-size:13px;min-height:34px;cursor:pointer}
-.delivery-modal .delivery-progress-presets>button[aria-pressed=true]{background:var(--theme-soft,#c2eadb);border-color:var(--theme-line,#c2eadb);color:var(--theme-green,#194a3d);font-weight:700}
-.delivery-modal .delivery-progress-presets>button:hover{border-color:var(--theme-line,#a5cbbd)}
+.delivery-modal .delivery-progress-picker .delivery-progress-presets>button{flex:1;background:#ffffff08;border:1px solid #ffffff25;border-radius:6px;padding:7px 5px;color:#c9daeb;font-size:13px;min-height:34px;cursor:pointer}
+.delivery-modal .delivery-progress-picker .delivery-progress-presets>button[aria-pressed=true]{background:var(--theme-soft,#c2eadb);border-color:var(--theme-line,#c2eadb);color:var(--theme-green,#194a3d);font-weight:700}
+.delivery-modal .delivery-progress-picker .delivery-progress-presets>button:hover{border-color:var(--theme-line,#a5cbbd)}
+.delivery-modal .delivery-evidence-link .delivery-progress-presets>button{flex:1;background:var(--theme-raised,#ffffff);border:1px solid var(--theme-line,#cbd5e1);border-radius:7px;padding:7px 6px;color:var(--theme-ink,#1e293b);font-size:13px;font-weight:600;min-height:34px;cursor:pointer;transition:background .14s ease,border-color .14s ease,color .14s ease}
+.delivery-modal .delivery-evidence-link .delivery-progress-presets>button:hover{border-color:#1d4ed8;color:#1d4ed8}
+.delivery-modal .delivery-evidence-link .delivery-progress-presets>button[aria-pressed=true]{background:#102342;border-color:#102342;color:#ffffff;font-weight:700}
+[data-theme="dark"] .delivery-modal .delivery-evidence-link .delivery-progress-presets>button:hover{border-color:#60a5fa;color:#93c5fd}
+[data-theme="dark"] .delivery-modal .delivery-evidence-link .delivery-progress-presets>button[aria-pressed=true]{background:#c5120c;border-color:#c5120c;color:#ffffff}
 .delivery-modal .delivery-submit-steps{display:flex;align-items:center;gap:12px;margin:0 0 23px;padding-bottom:19px;border-bottom:1px solid var(--theme-line,#e8eef4);color:var(--theme-muted,#8195ac);font-size:14px;line-height:1.6}
 .delivery-modal .delivery-submit-steps>span{display:flex;align-items:center;gap:8px}
 .delivery-modal .delivery-submit-steps>span>span{display:grid;place-items:center;flex-shrink:0;width:24px;height:24px;border-radius:50%;background:var(--theme-raised,#edf3f9);color:var(--theme-muted,#768da7);font-size:13px;font-weight:700}
