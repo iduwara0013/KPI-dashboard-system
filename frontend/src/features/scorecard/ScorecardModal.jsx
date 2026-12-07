@@ -7,7 +7,6 @@ import {
   buildScorecardHtml,
   computeRowSpans,
   fmtPct,
-  frequencyCode,
   statusLabel,
 } from './scorecardFormat.js';
 import './scorecard.css';
@@ -127,6 +126,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
               <div><small>Name</small><strong>{data.person.name}</strong></div>
               <div><small>EPF / Role</small><strong>{data.person.employee_number || '—'} · {data.person.responsibility_title || data.person.designation || '—'}</strong></div>
               <div><small>Grade</small><strong>{data.person.grade || '—'}</strong></div>
+              <div><small>Time Period</small><strong>01.01.{data.year} - 30.10.{data.year}</strong></div>
             </div>
             <div className="sc-period">
               <Badge tone="mint">{data.period_label}</Badge>
@@ -148,7 +148,6 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                     <th>Target ({data.year})</th>
                     <th>Source Document for Evaluation</th>
                     <th>Key Activities</th>
-                    <th>Freq</th>
                     <th>KPI Measures</th>
                     <th>Self Evaluation</th>
                     <th>Supervisor</th>
@@ -170,12 +169,10 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                             <div className="sc-act-title"><strong>{actIndex + 1}.</strong> {act.title}</div>
                             <div className="sc-act-meta">
                               <span className="sc-chip sc-chip-weight">{fmtPct(act.within_kpi_pct)}</span>
-                              <span className={`sc-chip ${act.confirmed_progress >= 100 ? 'sc-chip-ok' : act.confirmed_progress > 0 ? 'sc-chip-mid' : 'sc-chip-muted'}`}>Done: {fmtPct(act.confirmed_progress)}</span>
                             </div>
                           </li>)}
                         </ol>
                       </td>
-                      <td className="sc-center">{frequencyCode(row.frequency)}</td>
                       <td className="sc-center sc-achieved"><strong>{fmtPct(row.kpi_weight_pct)}</strong></td>
                       <td className="sc-center sc-self-eval">&nbsp;</td>
                       <td className="sc-center sc-self-eval">&nbsp;</td>
@@ -184,8 +181,8 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                 </tbody>
                 <tfoot>
                   <tr className="sc-total-row">
-                    <td colSpan={8}>
-                      TOTAL: {data.summary.total_kpas} KPAs · {data.summary.total_kpis} KPIs · {data.summary.total_items} Activities/Tasks ({data.summary.approved_items} Approved) · Reported {fmtPct(data.summary.overall_reported_pct)}
+                    <td colSpan={7}>
+                      TOTAL: {data.summary.total_kpas} KPAs · {data.summary.total_kpis} KPIs · {data.summary.total_items} Activities/Tasks
                     </td>
                     <td className="sc-center">{fmtPct(data.summary.total_weight_pct)}</td>
                     <td className="sc-center sc-self-eval">&nbsp;</td>
@@ -269,15 +266,18 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
           <div className="sc-signatures">
             <h3>Sign-off &amp; Approval Chain (Dynamic Reporting Hierarchy)</h3>
             <div className="sc-sig-grid">
-              {data.signatories.map((sig, idx) => <article className="sc-sig-card" key={`${sig.user_id ?? 'role'}-${idx}`}>
-                <small className="sc-sig-role">{sig.role_label}</small>
-                <div className="sc-sig-space" aria-hidden="true" />
-                <div className="sc-sig-line" />
-                <strong>{sig.name}</strong>
-                <span>{sig.employee_number ? `EPF ${sig.employee_number} · ` : ''}{sig.designation}</span>
-                {sig.department && <small className="sc-sig-dept">{sig.department}</small>}
-                <span className="sc-sig-date">Date: ____ / ____ / 20____</span>
-              </article>)}
+              {data.signatories.map((sig, idx) => {
+                const isMdSig = String(sig.role_label || '').toLowerCase().includes('managing director');
+                return <article className="sc-sig-card" key={`${sig.user_id ?? 'role'}-${idx}`}>
+                  <small className="sc-sig-role">{sig.role_label}</small>
+                  <div className="sc-sig-space" aria-hidden="true" />
+                  <div className="sc-sig-line" />
+                  <strong>{sig.name}</strong>
+                  <span>{!isMdSig && sig.employee_number ? `EPF ${sig.employee_number} · ` : ''}{sig.designation}</span>
+                  {sig.department && <small className="sc-sig-dept">{sig.department}</small>}
+                  <span className="sc-sig-date">Date: ____ / ____ / 20____</span>
+                </article>;
+              })}
             </div>
           </div>
         </div>

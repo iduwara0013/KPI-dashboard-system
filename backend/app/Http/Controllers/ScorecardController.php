@@ -919,7 +919,7 @@ class ScorecardController extends Controller
                 'role_label' => 'Approved by (Managing Director)',
                 'user_id' => $md ? (int) $md->id : null,
                 'name' => $md?->name ?? 'Managing Director',
-                'employee_number' => $md?->employee_number ?? '',
+                'employee_number' => '',
                 'designation' => $md?->designation ?: 'Managing Director',
                 'department' => 'CPSTL Executive Office',
             ];

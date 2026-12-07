@@ -90,7 +90,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
     : (typeof window !== 'undefined' ? `${window.location.origin}${logoUrl}` : logoUrl);
 
   const tableBody = rows.length === 0
-    ? `<tr><td colspan="11" class="empty-cell">No published KPIs, activities or tasks are assigned for ${escapeHtml(year)}.</td></tr>`
+    ? `<tr><td colspan="10" class="empty-cell">No published KPIs, activities or tasks are assigned for ${escapeHtml(year)}.</td></tr>`
     : rows.map((row, index) => {
       const prev = index > 0 ? rows[index - 1] : null;
       const sameBsc = Boolean(prev && prev.balance_scorecard === row.balance_scorecard);
@@ -103,7 +103,6 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
           <div class="act-line"><strong>${idx + 1}.</strong> ${escapeHtml(act.title)}</div>
           <div class="act-badges">
             <span class="pill pill-weight">${fmtPct(act.within_kpi_pct)}</span>
-            <span class="pill ${act.confirmed_progress >= 100 ? 'pill-ok' : act.confirmed_progress > 0 ? 'pill-mid' : 'pill-muted'}">Done: ${fmtPct(act.confirmed_progress)}</span>
           </div>
         </li>`).join('');
 
@@ -115,7 +114,6 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         <td class="center target-cell">—</td>
         ${sourceDocCell}
         <td class="act-cell"><ol class="act-list">${activitiesHtml}</ol></td>
-        <td class="center freq-cell">${escapeHtml(frequencyCode(row.frequency))}</td>
         <td class="center weight-cell"><strong>${fmtPct(row.kpi_weight_pct)}</strong></td>
         <td class="center self-eval-cell">&nbsp;</td>
         <td class="center self-eval-cell">&nbsp;</td>
@@ -188,17 +186,21 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
     </table>
   </div>`;
 
-  const signaturesHtml = signatories.map(sig => `
+  const signaturesHtml = signatories.map(sig => {
+    const isMdSig = String(sig.role_label || '').toLowerCase().includes('managing director');
+    const epfPrefix = !isMdSig && sig.employee_number ? `EPF ${escapeHtml(sig.employee_number)} · ` : '';
+    return `
     <div class="sig-box">
       <div class="sig-role">${escapeHtml(sig.role_label)}</div>
       <div class="sig-space"></div>
       <div class="sig-line"></div>
       <div class="sig-name">${escapeHtml(sig.name)}</div>
-      <div class="sig-meta">${sig.employee_number ? `EPF ${escapeHtml(sig.employee_number)} · ` : ''}${escapeHtml(sig.designation || '')}</div>
+      <div class="sig-meta">${epfPrefix}${escapeHtml(sig.designation || '')}</div>
       ${sig.department ? `<div class="sig-dept">${escapeHtml(sig.department)}</div>` : ''}
       <div class="sig-date">Date: ______ / ______ / 20____</div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 
   const immediateSupervisor = (signatories || []).find((_, idx) => idx > 0) || null;
 
@@ -751,6 +753,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
       <span class="lbl">Name:</span><strong>${escapeHtml(person.name)}</strong>
       <span class="lbl">EPF / Role:</span><strong>${escapeHtml(person.employee_number || '—')} · ${escapeHtml(person.responsibility_title || person.designation || '—')}</strong>
       <span class="lbl">Grade:</span><strong>${escapeHtml(person.grade || '—')}</strong>
+      <span class="lbl">Time Period:</span><strong>01.01.${escapeHtml(year)} - 30.10.${escapeHtml(year)}</strong>
     </div>
     <div class="period-col">
       <span class="period-badge">${escapeHtml(periodLabel)}</span>
@@ -766,11 +769,10 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
       <col style="width:14.5%" />
       <col style="width:5%" />
       <col style="width:14%" />
-      <col style="width:24.2%" />
-      <col style="width:3.5%" />
+      <col style="width:25.2%" />
       <col style="width:5.5%" />
-      <col style="width:6.5%" />
-      <col style="width:6%" />
+      <col style="width:7.5%" />
+      <col style="width:7.5%" />
     </colgroup>
     <thead>
       <tr>
@@ -781,7 +783,6 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         <th>Target for ${escapeHtml(year)}</th>
         <th>Source Document for Evaluation</th>
         <th>Key Activities</th>
-        <th>Freq</th>
         <th>KPI Measures</th>
         <th>Self Evaluation</th>
         <th>Supervisor</th>
@@ -792,9 +793,8 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
     </tbody>
     <tfoot>
       <tr class="total-row">
-        <td colspan="8">
-          TOTAL SUMMARY: ${escapeHtml(summary.total_kpas)} KPAs · ${escapeHtml(summary.total_kpis)} KPIs · ${escapeHtml(summary.total_items)} Activities/Tasks (${escapeHtml(summary.approved_items)} Approved)
-          <span class="sub-total-note"> · Reported Progress: ${fmtPct(summary.overall_reported_pct)}</span>
+        <td colspan="7">
+          TOTAL SUMMARY: ${escapeHtml(summary.total_kpas)} KPAs · ${escapeHtml(summary.total_kpis)} KPIs · ${escapeHtml(summary.total_items)} Activities/Tasks
         </td>
         <td class="center">${fmtPct(summary.total_weight_pct)}</td>
         <td class="center self-eval-total">&nbsp;</td>

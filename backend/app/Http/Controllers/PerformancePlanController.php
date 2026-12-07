@@ -30,7 +30,7 @@ class PerformancePlanController extends Controller
 
                 if ($editor) {
                     $document = $this->scopedDocument($request, $document);
-                    if ($document['kpas'] === [] && DB::table('performance_plan_items')->where('plan_id', $plan->id)->exists()) {
+                    if ($document['kpas'] === [] && DB::table('performance_plan_items')->where('plan_id', $plan->id)->where('is_active', true)->exists()) {
                         return null;
                     }
                 }
@@ -64,7 +64,7 @@ class PerformancePlanController extends Controller
         $canManage = $editor && RequirePlanningAccess::canManagePlan($request->user(), $plan);
         if ($editor) {
             $document = $this->scopedDocument($request, $document);
-            abort_if($document['kpas'] === [] && DB::table('performance_plan_items')->where('plan_id', $plan)->exists(), 403);
+            abort_if($document['kpas'] === [] && DB::table('performance_plan_items')->where('plan_id', $plan)->where('is_active', true)->exists(), 403);
         }
         $versions = DB::table('performance_plan_versions')
             ->join('users', 'users.id', '=', 'performance_plan_versions.actor_id')
@@ -209,16 +209,11 @@ class PerformancePlanController extends Controller
 
         foreach ($activities as $activity) {
             $deptId = (int) $activity['department_id'];
-            // Skip legacy non-Excel HOF plans (HOFs assign those from HOF workspace);
-            // individual Excel plans for HOFs auto-activate directly to the HOF.
             $isHof = DB::table('department_memberships')
                 ->where('user_id', $ownerId)
                 ->where('department_id', $deptId)
                 ->where('responsibility', 'hof')
                 ->exists();
-            if ($isHof && $publishedPlan->excel_source === null) {
-                continue;
-            }
 
             // Only auto-start when there is a single unambiguous active immediate supervisor (or self-confirm for HOF Excel plans)
             $managers = DB::table('reporting_relationships as r')

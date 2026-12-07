@@ -97,7 +97,9 @@ test('buildScorecardHtml escapes user text and includes totals and dynamic signa
 
   assert.match(html, /A\.G\.L\.C &lt;WIJETHUNGA&gt;/);
   assert.match(html, /100%/);
-  assert.match(html, /60%/);
+  assert.match(html, /01\.01\.2026 - 30\.10\.2026/);
+  assert.doesNotMatch(html, /Done:/);
+  assert.doesNotMatch(html, /<th>Freq<\/th>/);
   assert.match(html, /W N A C PRIYASHANTHA FERNANDO/);
   assert.match(html, /G A S GAJADEERA/);
   assert.match(html, /Monthly Financial Statements/);

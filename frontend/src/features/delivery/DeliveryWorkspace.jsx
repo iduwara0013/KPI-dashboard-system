@@ -462,7 +462,6 @@ export default function DeliveryWorkspace({ session, onSession, page, onPage, on
           </div>
         )}
         {page === 'tasks' && <PersonalPlanWork rows={(data.planned_work || []).filter(match)} reviewers={data.plan_reviewers || []} onSaved={saved} />}
-        {embedded && page === 'tasks' && ownedPlanKpis.length > 0 && <details className="reporting-details" style={{ marginBottom: 18 }}><summary><Target size={18} /><span><strong>My published plan KPIs ({ownedPlanKpis.length})</strong><small>View your individual KPA weights, KPI measures and live progress</small></span><ChevronRight size={18} /></summary><div style={{ marginTop: 12 }}><OwnedPlanKpisPanel kpis={ownedPlanKpis} department={department} onTraceKpi={kpi => setTraceTarget({ planId: kpi.plan_id, kpiCode: kpi.kpi_code, title: kpi.kpa_title || kpi.kpi_title })} /></div></details>}
         {page === 'kpis' ? <>
           <OwnedPlanKpisPanel kpis={ownedPlanKpis} department={department} onTraceKpi={kpi => setTraceTarget({ planId: kpi.plan_id, kpiCode: kpi.kpi_code, title: kpi.kpa_title || kpi.kpi_title })} />
           {(data.delegated_kpis.length > 0 || !ownedPlanKpis.length) && <KpiResponsibilities rows={data.delegated_kpis.filter(match)} person={person} department={department} onWork={navigate} onPersonal={() => navigate('personal')} onForward={kpi => setModal({ kind: 'forward', kpi })} />}
