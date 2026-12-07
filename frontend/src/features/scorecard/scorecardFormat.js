@@ -196,7 +196,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
       <div class="sig-line"></div>
       <div class="sig-name">${escapeHtml(sig.name)}</div>
       <div class="sig-meta">${epfPrefix}${escapeHtml(sig.designation || '')}</div>
-      ${sig.department ? `<div class="sig-dept">${escapeHtml(sig.department)}</div>` : ''}
+      ${!isMdSig && sig.department ? `<div class="sig-dept">${escapeHtml(sig.department)}</div>` : ''}
       <div class="sig-date">Date: ______ / ______ / 20____</div>
     </div>
   `;

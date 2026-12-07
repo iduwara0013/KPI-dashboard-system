@@ -921,7 +921,7 @@ class ScorecardController extends Controller
                 'name' => $md?->name ?? 'Managing Director',
                 'employee_number' => '',
                 'designation' => $md?->designation ?: 'Managing Director',
-                'department' => 'CPSTL Executive Office',
+                'department' => '',
             ];
         }
 

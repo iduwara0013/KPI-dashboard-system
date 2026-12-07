@@ -274,7 +274,7 @@ export default function ScorecardModal({ ownerId, ownerName = '', initialYear, o
                   <div className="sc-sig-line" />
                   <strong>{sig.name}</strong>
                   <span>{!isMdSig && sig.employee_number ? `EPF ${sig.employee_number} · ` : ''}{sig.designation}</span>
-                  {sig.department && <small className="sc-sig-dept">{sig.department}</small>}
+                  {!isMdSig && sig.department && <small className="sc-sig-dept">{sig.department}</small>}
                   <span className="sc-sig-date">Date: ____ / ____ / 20____</span>
                 </article>;
               })}
