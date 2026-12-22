@@ -297,6 +297,7 @@ class ScorecardController extends Controller
             'extra_work' => $extraWork,
             'extra_work_summary' => $extraWorkSummary,
             'signatories' => $signatories,
+            'appraisal' => PerformanceAppraisalController::forOwnerYear($owner, $year),
         ]);
     }
 

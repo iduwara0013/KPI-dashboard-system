@@ -316,11 +316,47 @@ class SourceDocumentController extends Controller
             ->values()
             ->all();
 
+        $options = self::parseSourceDocumentOptions($actMeta['source_document'] ?? null);
+        $checklist = [];
+        $completedCount = 0;
+        foreach ($options as $idx => $opt) {
+            $normOpt = mb_strtolower(trim($opt));
+            $matched = array_values(array_filter($sourceDocs, function (array $doc) use ($normOpt): bool {
+                $normLabel = mb_strtolower(trim((string) ($doc['document_label'] ?? '')));
+
+                return $normLabel !== '' && ($normLabel === $normOpt || str_starts_with($normLabel, $normOpt) || str_starts_with($normOpt, $normLabel));
+            }));
+            $isUploaded = count($matched) > 0;
+            if ($isUploaded) {
+                $completedCount++;
+            }
+            $checklist[] = [
+                'index' => $idx + 1,
+                'label' => $opt,
+                'uploaded' => $isUploaded,
+                'count' => count($matched),
+                'files' => array_map(fn (array $d) => [
+                    'id' => $d['id'],
+                    'original_name' => $d['original_name'],
+                    'size_bytes' => $d['size_bytes'],
+                    'download_url' => $d['download_url'],
+                ], $matched),
+            ];
+        }
+        $totalChecklist = count($checklist);
+
         return response()->json([
             'work_assignment_id' => (int) $row->id,
             'can_upload' => $canUpload,
             'activity' => $actMeta,
-            'source_document_options' => self::parseSourceDocumentOptions($actMeta['source_document'] ?? null),
+            'source_document_options' => $options,
+            'checklist' => $checklist,
+            'checklist_summary' => [
+                'total' => $totalChecklist,
+                'completed' => $completedCount,
+                'missing' => max(0, $totalChecklist - $completedCount),
+                'pct' => $totalChecklist > 0 ? (int) round(($completedCount / $totalChecklist) * 100) : 0,
+            ],
             'documents' => [...$sourceDocs, ...$submissionDocs],
         ]);
     }

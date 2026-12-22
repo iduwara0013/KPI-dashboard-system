@@ -24,6 +24,7 @@ const IncidentWorkspace = lazy(() => import('../incidents/IncidentWorkspace.jsx'
 const EvaluationDocumentsWorkspace = lazy(() => import('../documents/EvaluationDocumentsWorkspace.jsx'));
 const SourceDocumentUploadModal = lazy(() => import('../documents/SourceDocumentUploadModal.jsx'));
 const DepartmentSummaryModal = lazy(() => import('../reports/DepartmentSummaryModal.jsx'));
+const YoyAnalyticsPanel = lazy(() => import('../reports/YoyAnalyticsPanel.jsx'));
 const KpiAlignmentModal = lazy(() => import('../alignment/KpiAlignmentModal.jsx'));
 const KpiTraceModal = lazy(() => import('../alignment/KpiTraceModal.jsx'));
 
@@ -139,6 +140,7 @@ export default function HofWorkspace({ session, onSession, page, onPage, notific
                 orgChartOpen={chartOpen}
                 onToggleOrgChart={() => setChartOpen(prev => !prev)}
               />
+              <YoyAnalyticsPanel year={year} departmentId={department} title="Year-over-Year Department Analytics" />
               {scoped.length > 0 && <WorkFocus items={scoped.filter(row => !row.assignment || row.source_changed || !row.assignee_eligible || Number(row.assignment.confirmed_progress) < 100).map(row => ({ id: `${row.plan_id}-${row.activity_code}`, title: row.activity, meta: `${row.kpa_title} → ${row.kpi_title}`, due: row.assignment?.due_date || row.due_date, status: !row.assignment ? 'Assign an owner' : row.source_changed || !row.assignee_eligible ? 'Review assignment' : `${Number(row.assignment.confirmed_progress)}% approved`, priority: !row.assignment || row.source_changed || !row.assignee_eligible ? 1 : undefined, onOpen: () => setModal({ kind: 'assign', row }) }))} subtitle="Ownership gaps, deadlines and assignments that need review" />}
             </>
           )}

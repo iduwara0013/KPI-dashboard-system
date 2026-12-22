@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AppraisalReportController;
 use App\Http\Controllers\DeliveryController;
 use App\Http\Controllers\EvidenceAttachmentController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\MonthlyKpiResultController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OngoingWorkController;
 use App\Http\Controllers\OrganizationChartController;
+use App\Http\Controllers\PerformanceAppraisalController;
 use App\Http\Controllers\PerformancePlanController;
 use App\Http\Controllers\PersonalAllocationController;
 use App\Http\Controllers\PlanWorkController;
@@ -80,6 +82,11 @@ Route::prefix('api')->middleware([EnsureWorkspaceIdentity::class, EnforceExecuti
         Route::post('/{allocation}/publish', [PersonalAllocationController::class, 'publish'])->whereNumber('allocation')->middleware('throttle:30,1');
     });
     Route::middleware(['auth', RequireFeatureAccess::class.':scorecard'])->get('/scorecard/{owner}/{year}', [ScorecardController::class, 'show'])->whereNumber(['owner', 'year']);
+    Route::middleware('auth')->prefix('appraisals')->group(function () {
+        Route::get('/{owner}/{year}', [PerformanceAppraisalController::class, 'show'])->whereNumber(['owner', 'year']);
+        Route::put('/{owner}/{year}', [PerformanceAppraisalController::class, 'save'])->whereNumber(['owner', 'year'])->middleware('throttle:30,1');
+    });
+    Route::middleware('auth')->get('/analytics/yoy', [AnalyticsController::class, 'yoy']);
     Route::middleware('auth')->get('/attachments/{attachment}', [EvidenceAttachmentController::class, 'download'])->whereNumber('attachment');
     Route::middleware(['auth', RequireFeatureAccess::class.':documents'])->prefix('evaluation-documents')->group(function () {
         Route::get('/workspace', [SourceDocumentController::class, 'workspace']);

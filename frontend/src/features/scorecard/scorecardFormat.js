@@ -80,7 +80,11 @@ export function statusLabel(status) {
   return map[status] || status || 'Assigned';
 }
 
-export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
+export function scorecardRowKey(row) {
+  return `${row.plan_code}-${row.kpi_code}-${row.ref}`;
+}
+
+export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png', selfEvaluations = null, appraisal = null) {
   const {
     person, summary, rows, signatories, year, period_label: periodLabel, generated_at: generatedAt,
     extra_work: extraWork = [], extra_work_summary: extraSummary = null,
@@ -88,6 +92,9 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   const absLogo = logoUrl.startsWith('http') || logoUrl.startsWith('data:')
     ? logoUrl
     : (typeof window !== 'undefined' ? `${window.location.origin}${logoUrl}` : logoUrl);
+
+  let selfEvalTotal = 0;
+  let hasAnySelfEval = false;
 
   const tableBody = rows.length === 0
     ? `<tr><td colspan="10" class="empty-cell">No published KPIs, activities or tasks are assigned for ${escapeHtml(year)}.</td></tr>`
@@ -103,8 +110,17 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
           <div class="act-line"><strong>${idx + 1}.</strong> ${escapeHtml(act.title)}</div>
           <div class="act-badges">
             <span class="pill pill-weight">${fmtPct(act.within_kpi_pct)}</span>
+            <span class="pill ${act.confirmed_progress >= 100 ? 'pill-ok' : act.confirmed_progress > 0 ? 'pill-mid' : 'pill-muted'}">Done: ${fmtPct(act.confirmed_progress)}</span>
           </div>
         </li>`).join('');
+
+      const rawSelf = selfEvaluations?.rows?.[scorecardRowKey(row)];
+      const hasSelf = rawSelf !== '' && rawSelf !== null && rawSelf !== undefined && Number.isFinite(Number(rawSelf));
+      if (hasSelf) {
+        selfEvalTotal += Number(rawSelf);
+        hasAnySelfEval = true;
+      }
+      const selfCellHtml = hasSelf ? `<strong>${fmtPct(Number(rawSelf))}</strong>` : '&nbsp;';
 
       return `<tr>
         ${bscCell}
@@ -115,10 +131,42 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         ${sourceDocCell}
         <td class="act-cell"><ol class="act-list">${activitiesHtml}</ol></td>
         <td class="center weight-cell"><strong>${fmtPct(row.kpi_weight_pct)}</strong></td>
-        <td class="center self-eval-cell">&nbsp;</td>
+        <td class="center self-eval-cell">${selfCellHtml}</td>
         <td class="center self-eval-cell">&nbsp;</td>
       </tr>`;
     }).join('');
+
+  let extraSelfTotal = 0;
+  let hasAnyExtraSelf = false;
+  const extraRowsHtml = extraWork.map(item => {
+    const rawExtraSelf = selfEvaluations?.extra?.[item.ref];
+    const hasExtraSelf = rawExtraSelf !== '' && rawExtraSelf !== null && rawExtraSelf !== undefined && Number.isFinite(Number(rawExtraSelf));
+    if (hasExtraSelf) {
+      extraSelfTotal += Number(rawExtraSelf);
+      hasAnyExtraSelf = true;
+    }
+    return `<tr>
+          <td class="center ref-cell"><strong>${escapeHtml(item.ref)}</strong></td>
+          <td class="kpi-cell">
+            <strong>${escapeHtml(item.title)}</strong>
+            ${item.instructions ? `<div class="sub-meta">${escapeHtml(item.instructions)}</div>` : ''}
+            ${item.due_date ? `<div class="sub-meta">Due: ${escapeHtml(item.due_date)}</div>` : ''}
+          </td>
+          <td class="doc-cell">
+            <strong>${escapeHtml(item.assigned_by_name || '—')}</strong>
+            ${item.assigned_by_epf ? `<div class="sub-meta">EPF ${escapeHtml(item.assigned_by_epf)}</div>` : ''}
+          </td>
+          <td class="center weight-cell"><strong>${fmtPct(item.weight)}</strong></td>
+          <td class="center achieved-cell">
+            <strong>${fmtPct(item.confirmed_progress)}</strong>
+            <div class="sub-meta">Bonus: +${fmtPct(item.earned_bonus)}</div>
+          </td>
+          <td class="center freq-cell">
+            <span class="pill ${item.confirmed_progress >= 100 ? 'pill-ok' : item.confirmed_progress > 0 ? 'pill-mid' : 'pill-muted'}">${escapeHtml(statusLabel(item.status))}</span>
+          </td>
+          <td class="center self-eval-cell">${hasExtraSelf ? `<strong>${fmtPct(Number(rawExtraSelf))}</strong>` : '&nbsp;'}</td>
+        </tr>`;
+  }).join('');
 
   const sigCols = Math.max(1, Math.min(signatories.length, 4));
   const extraWorkHtml = extraWork.length === 0 ? '' : `
@@ -149,27 +197,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         </tr>
       </thead>
       <tbody>
-        ${extraWork.map(item => `<tr>
-          <td class="center ref-cell"><strong>${escapeHtml(item.ref)}</strong></td>
-          <td class="kpi-cell">
-            <strong>${escapeHtml(item.title)}</strong>
-            ${item.instructions ? `<div class="sub-meta">${escapeHtml(item.instructions)}</div>` : ''}
-            ${item.due_date ? `<div class="sub-meta">Due: ${escapeHtml(item.due_date)}</div>` : ''}
-          </td>
-          <td class="doc-cell">
-            <strong>${escapeHtml(item.assigned_by_name || '—')}</strong>
-            ${item.assigned_by_epf ? `<div class="sub-meta">EPF ${escapeHtml(item.assigned_by_epf)}</div>` : ''}
-          </td>
-          <td class="center weight-cell"><strong>${fmtPct(item.weight)}</strong></td>
-          <td class="center achieved-cell">
-            <strong>${fmtPct(item.confirmed_progress)}</strong>
-            <div class="sub-meta">Bonus: +${fmtPct(item.earned_bonus)}</div>
-          </td>
-          <td class="center freq-cell">
-            <span class="pill ${item.confirmed_progress >= 100 ? 'pill-ok' : item.confirmed_progress > 0 ? 'pill-mid' : 'pill-muted'}">${escapeHtml(statusLabel(item.status))}</span>
-          </td>
-          <td class="center self-eval-cell">&nbsp;</td>
-        </tr>`).join('')}
+        ${extraRowsHtml}
       </tbody>
       <tfoot>
         <tr class="total-row extra-total-row">
@@ -180,7 +208,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
           <td class="center">${fmtPct(extraSummary?.total_weight ?? 0)}</td>
           <td class="center">${fmtPct(extraSummary?.weighted_completion_pct ?? 0)}<div class="sub-total-note">Bonus: +${fmtPct(extraSummary?.earned_bonus ?? 0)}</div></td>
           <td class="center">Bonus</td>
-          <td class="center self-eval-total">&nbsp;</td>
+          <td class="center self-eval-total">${hasAnyExtraSelf ? fmtPct(extraSelfTotal) : '&nbsp;'}</td>
         </tr>
       </tfoot>
     </table>
@@ -203,6 +231,37 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   }).join('');
 
   const immediateSupervisor = (signatories || []).find((_, idx) => idx > 0) || null;
+  const appCompMap = {};
+  for (const c of appraisal?.competencies || []) {
+    appCompMap[String(c.no)] = c;
+  }
+  const compVal = (no, key) => {
+    const v = appCompMap[no]?.[key];
+    return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? String(Number(Number(v).toFixed(2))) : '&nbsp;';
+  };
+  const compSelfTotalHtml = appraisal?.competency_self_total !== null && appraisal?.competency_self_total !== undefined
+    ? `<strong>${Number(Number(appraisal.competency_self_total).toFixed(2))}</strong>` : '&nbsp;';
+  const compSupTotalHtml = appraisal?.competency_supervisor_total !== null && appraisal?.competency_supervisor_total !== undefined
+    ? `<strong>${Number(Number(appraisal.competency_supervisor_total).toFixed(2))}</strong>` : '&nbsp;';
+  const kpiSelfWeightedHtml = hasAnySelfEval
+    ? `<strong>${fmtPct(selfEvalTotal * 0.7)}</strong>`
+    : (appraisal?.kpi_self_total !== null && appraisal?.kpi_self_total !== undefined ? `<strong>${fmtPct(Number(appraisal.kpi_self_total) * 0.7)}</strong>` : '&nbsp;');
+  const finalSelfWeightedHtml = appraisal?.final_self_score !== null && appraisal?.final_self_score !== undefined
+    ? `<strong>${fmtPct(appraisal.final_self_score)}</strong>` : '&nbsp;';
+  const finalSupWeightedHtml = appraisal?.final_supervisor_score !== null && appraisal?.final_supervisor_score !== undefined
+    ? `<strong>${fmtPct(appraisal.final_supervisor_score)}</strong>` : '&nbsp;';
+  const kpiSupWeightedHtml = appraisal?.kpi_supervisor_total !== null && appraisal?.kpi_supervisor_total !== undefined
+    ? `<strong>${fmtPct(Number(appraisal.kpi_supervisor_total) * 0.7)}</strong>` : '&nbsp;';
+  const trEmpHtml = appraisal?.training_employee ? escapeHtml(appraisal.training_employee) : '&nbsp;';
+  const trSupHtml = appraisal?.training_supervisor ? escapeHtml(appraisal.training_supervisor) : '&nbsp;';
+  const xfEmpHtml = appraisal?.transfer_employee ? escapeHtml(appraisal.transfer_employee) : '&nbsp;';
+  const xfSupHtml = appraisal?.transfer_supervisor ? escapeHtml(appraisal.transfer_supervisor) : '&nbsp;';
+  const ackCommentHtml = appraisal?.appraisee_comment ? `<div class="app-comment-text">${escapeHtml(appraisal.appraisee_comment)}</div>` : '<div class="app-ack-space"></div>';
+  const agreedLabel = appraisal?.appraisee_agreed === 'agreed'
+    ? '<strong>Agreed</strong> / <s>Disagreed</s>'
+    : appraisal?.appraisee_agreed === 'disagreed'
+      ? '<s>Agreed</s> / <strong>Disagreed</strong>'
+      : '<strong>Agreed / Disagreed</strong>';
 
   const appraisalHtml = `
 <div class="appraisal-page">
@@ -285,43 +344,43 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
       <tr>
         <td class="app-num">01.</td>
         <td><strong>PLANNING AND ORGANIZING</strong> – Good at planning and organizing tasks, effectively prioritizing work, and managing others' time to consistently meet deadlines.</td>
-        <td class="app-blank">&nbsp;</td>
-        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">${compVal('01', 'self_rating')}</td>
+        <td class="app-blank">${compVal('01', 'supervisor_rating')}</td>
       </tr>
       <tr>
         <td class="app-num">02.</td>
         <td><strong>COMMUNICATION / LISTENING / UNDERSTANDABILITY</strong> - Expresses ideas verbally and in writing clearly and firmly to persuade/convince others by explaining/listening to other people's ideas attentively.</td>
-        <td class="app-blank">&nbsp;</td>
-        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">${compVal('02', 'self_rating')}</td>
+        <td class="app-blank">${compVal('02', 'supervisor_rating')}</td>
       </tr>
       <tr>
         <td class="app-num">03.</td>
         <td><strong>TEAM WORK &amp; ATTITUDE</strong> - Team up and promote mutual trust and pull together towards a set of shared goals &amp; objectives while being flexible and adaptable.</td>
-        <td class="app-blank">&nbsp;</td>
-        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">${compVal('03', 'self_rating')}</td>
+        <td class="app-blank">${compVal('03', 'supervisor_rating')}</td>
       </tr>
       <tr>
         <td class="app-num">04.</td>
         <td><strong>ACCURACY &amp; TIMELY MANNER</strong> - Completes the tasks within the given deadlines for the agreed time frames, and can always rely on the information provided with accuracy.</td>
-        <td class="app-blank">&nbsp;</td>
-        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">${compVal('04', 'self_rating')}</td>
+        <td class="app-blank">${compVal('04', 'supervisor_rating')}</td>
       </tr>
       <tr>
         <td class="app-num">05.</td>
         <td><strong>SELF-MOTIVATION</strong> - A self-starter to works energetically and enthusiastically. Ready to face new situations with confidence, even in the face of frustration. Demonstrates a commitment and willingness to take up additional responsibilities.</td>
-        <td class="app-blank">&nbsp;</td>
-        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">${compVal('05', 'self_rating')}</td>
+        <td class="app-blank">${compVal('05', 'supervisor_rating')}</td>
       </tr>
       <tr>
         <td class="app-num">06.</td>
         <td><strong>PROBLEM SOLVING &amp; DECISION MAKING</strong> – Finding ways to succeed with innovative solutions that improve the organizational systems and procedures, and make effective and appropriate decisions on time.</td>
-        <td class="app-blank">&nbsp;</td>
-        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">${compVal('06', 'self_rating')}</td>
+        <td class="app-blank">${compVal('06', 'supervisor_rating')}</td>
       </tr>
       <tr class="app-comp-total">
         <td colspan="2"><strong>MARKS - 5 MARKS X 6 COMPETENCIES = TOTAL 30</strong></td>
-        <td class="app-blank">&nbsp;</td>
-        <td class="app-blank">&nbsp;</td>
+        <td class="app-blank">${compSelfTotalHtml}</td>
+        <td class="app-blank">${compSupTotalHtml}</td>
       </tr>
     </tbody>
   </table>
@@ -349,20 +408,20 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
       <tr>
         <td>Total Score for KPI's</td>
         <td class="app-center app-total-score-cell">&nbsp;</td>
-        <td class="app-center">&nbsp;</td>
-        <td class="app-center">&nbsp;</td>
+        <td class="app-center">${kpiSelfWeightedHtml}</td>
+        <td class="app-center">${kpiSupWeightedHtml}</td>
       </tr>
       <tr>
         <td>Total Score for Competencies</td>
         <td class="app-center app-total-score-cell">&nbsp;</td>
-        <td class="app-center">&nbsp;</td>
-        <td class="app-center">&nbsp;</td>
+        <td class="app-center">${compSelfTotalHtml}</td>
+        <td class="app-center">${compSupTotalHtml}</td>
       </tr>
       <tr class="app-bold-row">
         <td><strong>Total Achieved Score</strong></td>
         <td class="app-center app-total-score-cell">&nbsp;</td>
-        <td class="app-center">&nbsp;</td>
-        <td class="app-center">&nbsp;</td>
+        <td class="app-center">${finalSelfWeightedHtml}</td>
+        <td class="app-center">${finalSupWeightedHtml}</td>
       </tr>
       <tr>
         <td rowspan="3" class="app-center"><strong>Overall Performance Scale</strong></td>
@@ -397,8 +456,8 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         </thead>
         <tbody>
           <tr>
-            <td class="app-write-box">&nbsp;</td>
-            <td class="app-write-box">&nbsp;</td>
+            <td class="app-write-box">${trEmpHtml}</td>
+            <td class="app-write-box">${trSupHtml}</td>
           </tr>
         </tbody>
       </table>
@@ -418,8 +477,8 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
         </thead>
         <tbody>
           <tr>
-            <td class="app-write-box">&nbsp;</td>
-            <td class="app-write-box">&nbsp;</td>
+            <td class="app-write-box">${xfEmpHtml}</td>
+            <td class="app-write-box">${xfSupHtml}</td>
           </tr>
         </tbody>
       </table>
@@ -427,10 +486,10 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   </div>
 
   <div class="app-section-heading">Comments of the Appraisee and the acknowledgement</div>
-  <div class="app-ack-space"></div>
+  ${ackCommentHtml}
   <div class="app-ack-dots"></div>
   <div class="app-ack-row">
-    <span><strong>Agreed / Disagreed</strong></span>
+    <span>${agreedLabel}</span>
     <span><strong>Signature of Appraisee &amp; Date</strong></span>
   </div>
 
@@ -723,6 +782,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
   .app-write-box { height: 48px; vertical-align: top; }
 
   .app-ack-space { height: 26px; }
+  .app-comment-text { min-height: 26px; font-size: 8.6pt; white-space: pre-line; padding: 4px 2px 6px; }
   .app-ack-dots { border-bottom: 1px dotted #000; margin-bottom: 4px; }
   .app-ack-row { display: flex; justify-content: space-between; font-size: 9pt; margin-bottom: 6px; padding: 0 2px; }
 
@@ -797,7 +857,7 @@ export function buildScorecardHtml(data, logoUrl = '/cpstl-logo.png') {
           TOTAL SUMMARY: ${escapeHtml(summary.total_kpas)} KPAs · ${escapeHtml(summary.total_kpis)} KPIs · ${escapeHtml(summary.total_items)} Activities/Tasks
         </td>
         <td class="center">${fmtPct(summary.total_weight_pct)}</td>
-        <td class="center self-eval-total">&nbsp;</td>
+        <td class="center self-eval-total">${hasAnySelfEval ? fmtPct(selfEvalTotal) : '&nbsp;'}</td>
         <td class="center self-eval-total">&nbsp;</td>
       </tr>
     </tfoot>

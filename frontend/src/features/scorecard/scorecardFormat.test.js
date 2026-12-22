@@ -98,7 +98,7 @@ test('buildScorecardHtml escapes user text and includes totals and dynamic signa
   assert.match(html, /A\.G\.L\.C &lt;WIJETHUNGA&gt;/);
   assert.match(html, /100%/);
   assert.match(html, /01\.01\.2026 - 30\.10\.2026/);
-  assert.doesNotMatch(html, /Done:/);
+  assert.match(html, /Done: 60%/);
   assert.doesNotMatch(html, /<th>Freq<\/th>/);
   assert.match(html, /W N A C PRIYASHANTHA FERNANDO/);
   assert.match(html, /G A S GAJADEERA/);
@@ -120,6 +120,26 @@ test('buildScorecardHtml escapes user text and includes totals and dynamic signa
   assert.match(html, /Total Score for Competencies<\/td>\s*<td class="app-center app-total-score-cell">&nbsp;<\/td>/);
   assert.match(html, /<strong>Total Achieved Score<\/strong><\/td>\s*<td class="app-center app-total-score-cell">&nbsp;<\/td>/);
   assert.match(html, /To be completed by HR before the evaluation/);
+
+  const htmlWithSelf = buildScorecardHtml({
+    year: 2026,
+    period_label: 'Dec-26',
+    generated_at: '2026-12-07 16:00',
+    person: { name: 'TEST USER', employee_number: '12345', designation: 'ENGINEER', grade: 'A5', department_name: 'IS' },
+    summary: { total_kpas: 1, total_kpis: 1, total_items: 1, approved_items: 1, total_weight_pct: 100, overall_confirmed_pct: 60, overall_reported_pct: 60 },
+    rows: [
+      {
+        ref: 1, balance_scorecard: 'Finance', plan_code: 'P1', source_kind: 'Annual Plan',
+        kpa_code: 'KPA-1', kpa_title: 'Budget', kpa_weight_pct: 10,
+        kpi_code: 'KPI-1', kpi_title: 'Utilize budget', kpi_weight_pct: 10,
+        frequency: 'Monthly', source_document: 'Report', confirmed_progress: 60, achieved_contribution_pct: 6,
+        activities: [{ id: 'a1', title: 'Act 1', within_kpi_pct: 100, confirmed_progress: 60 }],
+      },
+    ],
+    signatories: [],
+  }, 'http://127.0.0.1:5173/cpstl-logo.png', { rows: { 'P1-KPI-1-1': '8.5' }, extra: {} });
+  assert.match(htmlWithSelf, /<td class="center self-eval-cell"><strong>8\.5%<\/strong><\/td>\s*<td class="center self-eval-cell">&nbsp;<\/td>/);
+  assert.match(htmlWithSelf, /<td class="center self-eval-total">8\.5%<\/td>\s*<td class="center self-eval-total">&nbsp;<\/td>/);
 });
 
 test('buildScorecardHtml renders separate Additional / Extra Work bonus table when present', () => {

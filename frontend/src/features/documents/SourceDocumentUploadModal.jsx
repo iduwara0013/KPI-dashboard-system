@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, FileSpreadsheet, FileText, LoaderCircle, Paperclip, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, CircleDashed, Download, FileSpreadsheet, FileText, LoaderCircle, Paperclip, Trash2, Upload } from 'lucide-react';
 import { request } from '../../services/api.js';
 import { Badge, ErrorBox, Field, Modal } from '../../components/ui.jsx';
 import { safeHref } from '../../utils/safeHref.js';
@@ -108,6 +108,8 @@ export default function SourceDocumentUploadModal({
   }
 
   const options = info?.source_document_options || [];
+  const checklist = info?.checklist || [];
+  const checklistSummary = info?.checklist_summary || null;
   const existingDocs = info?.documents || [];
   const subtitle = info?.activity
     ? `${info.activity.balance_scorecard} · ${info.activity.kpa_code} · ${info.activity.activity_title}`
@@ -144,6 +146,57 @@ export default function SourceDocumentUploadModal({
           <div className="content-loading"><LoaderCircle className="spin" /><p>Loading source documents…</p></div>
         ) : (
           <>
+            {checklist.length > 0 && (
+              <div className="eval-checklist-card">
+                <div className="eval-checklist-head">
+                  <strong>Required Source Document Checklist</strong>
+                  <span className={`eval-checklist-badge ${checklistSummary?.completed === checklistSummary?.total ? 'is-done' : ''}`}>
+                    {checklistSummary?.completed ?? 0} / {checklistSummary?.total ?? checklist.length} uploaded ({checklistSummary?.pct ?? 0}%)
+                  </span>
+                </div>
+                <div className="eval-checklist-bar">
+                  <span style={{ width: `${checklistSummary?.pct ?? 0}%` }} />
+                </div>
+                <ul className="eval-checklist-items">
+                  {checklist.map(item => (
+                    <li className={`eval-checklist-row ${item.uploaded ? 'is-uploaded' : 'is-missing'}`} key={`${item.index}-${item.label}`}>
+                      <span className="eval-checklist-status-icon">
+                        {item.uploaded ? <CheckCircle2 size={16} /> : <CircleDashed size={16} />}
+                      </span>
+                      <div className="eval-checklist-meta">
+                        <strong>{item.index}. {item.label}</strong>
+                        <small>{item.uploaded ? `${item.count} file${item.count === 1 ? '' : 's'} uploaded` : 'Pending upload'}</small>
+                      </div>
+                      <div className="eval-checklist-actions">
+                        {item.uploaded && item.files?.[0]?.download_url && safeHref(item.files[0].download_url, { allowRelative: true }) && (
+                          <a
+                            className="btn btn-secondary btn-small"
+                            href={`${safeHref(item.files[0].download_url, { allowRelative: true })}?download=1`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <Download size={12} /> View
+                          </a>
+                        )}
+                        {info?.can_upload && (
+                          <button
+                            type="button"
+                            className={`btn btn-small ${label === item.label ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => {
+                              setLabel(item.label);
+                              fileInputRef.current?.focus();
+                            }}
+                          >
+                            <Upload size={12} /> {item.uploaded ? 'Add more' : 'Upload'}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {info?.can_upload && (
               <div className="delivery-evidence-link">
                 <span className="delivery-link-heading"><Upload size={16} />Upload from PC</span>
